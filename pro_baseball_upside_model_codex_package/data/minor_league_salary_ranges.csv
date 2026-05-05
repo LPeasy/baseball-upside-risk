@@ -1,0 +1,6 @@
+level,salary_low,salary_high,unit,source_notes
+Rookie,19800,29000,USD/year,MLB 2023 MiLB CBA first-contract range
+Single-A,26200,33000,USD/year,MLB 2023 MiLB CBA first-contract range
+High-A,27300,34000,USD/year,MLB 2023 MiLB CBA first-contract range
+Double-A,30250,37000,USD/year,"MLB 2023 MiLB CBA first-contract range; ESPN/AP lists 30,250 minimum; MLB article lists 30,000-37,000"
+Triple-A,35800,42000,USD/year,"MLB 2023 MiLB CBA first-contract range; ESPN/AP lists 35,800 minimum; MLB article lists 36,000-42,000"

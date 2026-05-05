@@ -1,0 +1,4 @@
+record_id,draft_year,source_type,player_count,probability,source_name,source_url_or_file,source_year,quality_tier,confidence_label,input_type,needs_upgrade,limitation_note
+draft_source_2025_high_school,2025,high_school,123.0,0.2,The Baseball Cube 2025 MLB Draft summary,https://www.thebaseballcube.com/content/draft_year/2025/,2025,Tier 2,High,empirical,False,Topline source mix from current draft summary.
+draft_source_2025_college,2025,college,491.0,0.7983739837398374,The Baseball Cube 2025 MLB Draft summary,https://www.thebaseballcube.com/content/draft_year/2025/,2025,Tier 2,High,empirical,False,Topline source mix from current draft summary.
+draft_source_2025_other_unknown,2025,other_unknown,1.0,0.0016260162601626016,The Baseball Cube 2025 MLB Draft summary,https://www.thebaseballcube.com/content/draft_year/2025/,2025,Tier 3,Medium,derived_proxy,True,Residual one-pick category from 615 total minus HS and college counts; classify from pick-level data when acquired.

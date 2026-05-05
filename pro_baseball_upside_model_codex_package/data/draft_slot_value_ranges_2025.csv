@@ -1,0 +1,12 @@
+pick_bucket,pick_min,pick_max,slot_value_max_usd,slot_value_min_usd,notes
+1_plus_comp_A,1,43,11075900.0,2276700.0,Use empirical pick values from MLB article if full table is imported; seed model can sample triangular by bucket.
+2_plus_comp_B,44,75,2223600.0,1093800.0,First 10 rounds have assigned values.
+3,76,105,1076800.0,729600.0,
+4,106,136,722600.0,539700.0,
+5,137,165,534400.0,407300.0,
+6,166,195,403900.0,317200.0,
+7,196,225,314500.0,250300.0,
+8,226,255,248700.0,211700.0,
+9,256,285,210900.0,196000.0,
+10,286,315,195300.0,187300.0,
+11_to_20,316,615,,,"No assigned slot value in same sense; model as empirical if bonus tracker available, otherwise use assumption for overslot/underslot post-10 bonuses."

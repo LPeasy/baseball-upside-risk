@@ -1,0 +1,14 @@
+output_id,description
+EV_GROSS_PAYOFF,Mean simulated gross baseball-related earnings for the starting high school player.
+MEDIAN_GROSS_PAYOFF,"Median simulated payoff, expected to be zero or near-zero."
+P_PAYOFF_GT_0,Probability of any positive baseball-related earnings.
+P_PAYOFF_GT_100K,"Probability gross baseball payoff exceeds $100,000."
+P_PAYOFF_GT_1M,"Probability gross baseball payoff exceeds $1,000,000."
+P_PAYOFF_GT_10M,"Probability gross baseball payoff exceeds $10,000,000."
+P_PAYOFF_GT_100M,"Probability gross baseball payoff exceeds $100,000,000."
+P_DRAFTED,Simulated probability of ever being drafted.
+P_SIGNED,Simulated probability of signing a professional contract.
+P_REACH_MLB,Simulated probability of MLB appearance.
+P_MLB_3PLUS,Simulated probability of MLB more than 3 seasons.
+EV_CONTRIBUTION_BY_TERMINAL_STATE,Expected payoff decomposed by terminal state.
+TORNADO_SENSITIVITY,@RISK sensitivity chart for EV and P_PAYOFF_GT_1M.

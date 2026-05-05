@@ -1,0 +1,3 @@
+source_name,source_url,status,parsed_rows,used
+AP 2026 MLB player salary list via theScore,https://www.thescore.com/news/3518598,200,427,False
+AP 2026 MLB player salary list via NOLA.com agate mirror,https://www.nola.com/ap/sports/agate/2026-major-league-baseball-salaries/article_26a58127-6ee8-591e-8ee8-69b389a1cff6.html,200,942,True

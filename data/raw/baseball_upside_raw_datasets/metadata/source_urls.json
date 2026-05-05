@@ -1,0 +1,17 @@
+{
+  "ncaa_prob": "https://www.ncaa.org/sports/2015/3/6/estimated-probability-of-competing-in-professional-athletics.aspx",
+  "nfhs_story": "https://nfhs.org/stories/participation-in-high-school-sports-hits-record-high-with-sizable-increase-in-2024-25",
+  "tbc_2025": "https://www.thebaseballcube.com/content/draft_year/2025/",
+  "tbc_r2": "https://www.thebaseballcube.com/content/draft_year/2025~2/",
+  "tbc_r3": "https://www.thebaseballcube.com/content/draft_year/2025~3/",
+  "tbc_r4": "https://www.thebaseballcube.com/content/draft_year/2025~4/",
+  "tbc_r5": "https://www.thebaseballcube.com/content/draft_year/2025~5/",
+  "sabr": "https://sabr.org/journal/article/the-chances-of-a-drafted-baseball-player-making-the-major-leagues-a-quantitative-study/",
+  "mlb_cba": "https://www.mlb.com/amp/news/minor-leagues-new-collective-bargaining-agreement.html",
+  "lahman": "https://cdalzell.github.io/Lahman/reference/Salaries.html",
+  "wp_ap": "https://www.washingtonpost.com/business/2026/04/09/mlb-payrolls-salaries-2026/56e708e2-3414-11f1-b85b-2cd751275c1d_story.html",
+  "ap_news": "https://apnews.com/",
+  "nil": "https://www.nilnewsstand.com/updates/college-sports-commission-nil-deal-report-march-2026",
+  "github_2025_json": "https://raw.githubusercontent.com/CodeMateo15/CollegeBaseballStatsPackage/main/src/data/mlb_draft_cache/2025.json",
+  "github_repo": "https://github.com/CodeMateo15/CollegeBaseballStatsPackage"
+}

@@ -1,0 +1,6 @@
+validity_check,value,status,note
+source_coverage_max_year,2025.0,pass,Lahman appearances source covers the current release through 2025.
+modern_player_count_1985_2015,6056.0,pass,Large modern player-level sample for audit.
+model_player_count_1985_2005,3817.0,pass,Mature modern debut cohorts with about 20 years of observation.
+possible_censoring_share_model_cohort,0.0005239717055279015,pass,Players still appearing in 2025 among 1985-2005 debuts.
+max_bucket_share_shift_early_vs_late,0.06332021051531134,pass,Era split stability check; long-career share is the most sensitive bucket.

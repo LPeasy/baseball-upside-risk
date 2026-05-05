@@ -1,0 +1,17 @@
+tab_name,tab_purpose
+Narrative and Question,"Define risk question, scope, unit of analysis, excluded costs, and why upside risk is the relevant framing."
+POOCs,"Pathways, Outcomes, Objectives, and Consequences: map high school baseball player to NCAA/direct draft/pro/MLB/superstar terminal outcomes."
+Technical Documentation,"Document formulas, probability definitions, event-tree assumptions, stochastic distributions, and source limitations."
+Data,Raw pasted data/source extracts and imported CSV tables.
+Model Card,One-page purpose/scope/inputs/outputs/limitations/appropriate uses.
+Controls,"Run count, random seed, scenario switches, inflation year, NIL on/off, non-NCAA path on/off, salary model selection."
+Deterministic Inputs,"Fixed values: base year, salary thresholds, terminal state labels, superstar definition, first-10-round slot rule."
+Stochastic Inputs,"@RISK distributions for transition probabilities, bonus, NIL, MiLB career length, MLB salary, MLB career length."
+Model,Calculation engine for pathway sampling and terminal payoff.
+Outputs,Simulation output cells and summary statistics.
+Tree Interface,Clean table that feeds PrecisionTree branches and terminal values from model inputs.
+Decision Tree,PrecisionTree event tree; should be visually simple and avoid raw source clutter.
+Visuals,"Histogram, CDF, exceedance probability chart, pathway probability chart, tornado chart, EV contribution chart."
+Summary and Narrative,Interpretation of baseline model results and what the uncertainty means.
+Recommendations,Data improvement priorities and decision-use recommendations.
+Checks,"Probability sums, no-negative probability flags, branch exclusivity, terminal payoff sanity checks, source-completeness checks."

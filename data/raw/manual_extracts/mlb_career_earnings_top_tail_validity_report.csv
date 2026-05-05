@@ -1,0 +1,7 @@
+validity_check,value,status,note
+spotrac_top100_row_count,100.0,pass,Primary source should parse exactly 100 ranked players.
+spotrac_min_top100_earnings,146052998.0,pass,Top-100 floor should remain above the model's $100M superstar threshold.
+bref_crosscheck_common_players,91.0,pass,Name overlap between Spotrac and Baseball-Reference top-100 lists.
+bref_crosscheck_rank_correlation,0.8964484790571746,pass,Rank-order agreement; exact values differ because source definitions differ.
+bref_crosscheck_median_abs_pct_diff,0.03696629719263054,pass,Median absolute percent difference for common players.
+bref_crosscheck_top25_overlap,20.0,pass,Top-25 overlap is informational because source definitions differ.

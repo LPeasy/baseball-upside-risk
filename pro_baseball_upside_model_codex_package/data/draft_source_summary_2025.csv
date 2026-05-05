@@ -1,0 +1,14 @@
+metric,value,unit,source
+total_picks,615.0,players,The Baseball Cube 2025 MLB Draft summary
+college_players,491.0,players,The Baseball Cube 2025 MLB Draft summary
+high_school_players,123.0,players,The Baseball Cube 2025 MLB Draft summary
+college_percent,0.7984,share,The Baseball Cube 2025 MLB Draft summary
+high_school_percent,0.2,share,The Baseball Cube 2025 MLB Draft summary
+signed,576.0,players,The Baseball Cube 2025 MLB Draft summary
+unsigned,39.0,players,The Baseball Cube 2025 MLB Draft summary
+signed_percent,0.9366,share,The Baseball Cube 2025 MLB Draft summary
+ncaa_d1_picks,436.0,players,The Baseball Cube 2025 MLB Draft summary
+ncaa_d2_picks,13.0,players,The Baseball Cube 2025 MLB Draft summary
+ncaa_d3_picks,2.0,players,The Baseball Cube 2025 MLB Draft summary
+naia_picks,7.0,players,The Baseball Cube 2025 MLB Draft summary
+jr_college_picks,0.0,players,The Baseball Cube 2025 MLB Draft summary

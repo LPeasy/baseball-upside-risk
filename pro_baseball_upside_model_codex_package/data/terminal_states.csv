@@ -1,0 +1,9 @@
+terminal_state,definition,payoff_formula,notes
+EXIT_AFTER_HS,Does not earn baseball-related college or professional income,0,Terminal state for majority of high school participants.
+NCAA_NO_NIL_NO_PRO,Plays NCAA baseball but no material NIL and no MLB draft signing,0,Scholarship value excluded from MVP scope.
+NCAA_NIL_ONLY,"Plays NCAA baseball, receives material NIL, no pro signing",NIL_AMOUNT,Optional side payoff; weak data.
+DRAFTED_UNSIGNED,Drafted but does not sign,NIL_AMOUNT if college pathway else 0,No signing bonus; may return to college if eligible.
+SIGNED_MILB_ONLY,Signs professional contract but never reaches MLB,SIGNING_BONUS + MiLB_EARNINGS,Common pro outcome.
+SIGNED_MLB_CUP,Signs and reaches MLB briefly,SIGNING_BONUS + MiLB_EARNINGS + MLB_MIN_PRORATED_OR_1YR,Define as <=1 MLB season or short service-time payoff.
+SIGNED_MLB_3PLUS,Signs and plays in MLB more than 3 seasons,SIGNING_BONUS + MiLB_EARNINGS + MLB_CAREER_SALARY,Use career length and salary distribution.
+SIGNED_MLB_SUPERSTAR,Signs and lands in top-tail MLB salary/career earnings,SIGNING_BONUS + MiLB_EARNINGS + SUPERSTAR_CAREER_SALARY,"Define superstar as top 1%, top 50 salaries, or $100M+ career earnings."

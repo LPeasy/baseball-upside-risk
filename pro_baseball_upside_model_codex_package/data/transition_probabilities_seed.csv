@@ -1,0 +1,7 @@
+parameter_id,description,base_value,low,mode,high,suggested_atrisk_formula,notes
+P_DIRECT_HS_DRAFT,High school participant drafted directly from high school,0.0010410539189755353,0.0005,0.0010410539189755353,0.002,"RiskPert(0.0005,0.001041,0.0020)",Derived from 123 HS draftees / estimated HS senior cohort; wide uncertainty because senior cohort approximation and draft year variation.
+P_HS_TO_NCAA,High school participant competes at NCAA level,0.088,0.075,0.088,0.1,"RiskPert(0.075,0.088,0.100)",NCAA gives 8.8%; uncertainty acknowledges approximation and roster turnover method.
+P_NCAA_TO_DRAFT,NCAA draft eligible player drafted by MLB,0.049,0.04,0.049,0.06,"RiskPert(0.040,0.049,0.060)",NCAA gives 4.9%; uncertainty acknowledges year-to-year draft variation.
+P_DRAFTED_SIGNED,Drafted player signs professional contract,0.9365853658536586,0.86,0.9365853658536586,0.98,"RiskPert(0.86,0.9366,0.98)",Use 2025 TBC overall signing rate as fallback; round-specific rates are preferable when draft round is known.
+P_NIL_ANY_NCAA_BASEBALL,NCAA baseball player earns material NIL,,0.01,0.05,0.15,"RiskPert(0.01,0.05,0.15)",Placeholder; NIL Go is all-sport and not baseball-specific. Treat as scenario or low-confidence stochastic assumption.
+NIL_AMOUNT_IF_ANY,Gross NIL amount conditional on material NIL event,,500.0,3000.0,25000.0,"RiskPert(500,3000,25000)",Placeholder; use only as weak proxy unless baseball-specific NIL data are found.

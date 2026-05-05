@@ -1,0 +1,13 @@
+round_bucket,round_min,round_max,p_sign_historical,p_mlb_given_signed,p_mlb_3plus_years_given_signed,source
+1_or_supplemental_1st,1,1,0.972,0.667,0.468,Karcher/SABR historical 1996-2011 signed players through 20th round
+2_or_supplemental_2nd,2,2,0.948,0.494,0.315,Karcher/SABR
+3_or_supplemental_3rd,3,3,0.935,0.397,0.216,Karcher/SABR
+4,4,4,0.929,0.35,0.186,Karcher/SABR
+5,5,5,0.921,0.333,0.186,Karcher/SABR
+6,6,6,0.923,0.244,0.106,Karcher/SABR
+7,7,7,0.927,0.204,0.09,Karcher/SABR
+8,8,8,0.923,0.244,0.106,Karcher/SABR
+9,9,9,0.91,0.178,0.078,Karcher/SABR
+10,10,10,0.879,0.175,0.083,Karcher/SABR
+11_to_15,11,15,0.861,0.127,0.052,Karcher/SABR
+16_to_20,16,20,0.816,0.099,0.044,Karcher/SABR

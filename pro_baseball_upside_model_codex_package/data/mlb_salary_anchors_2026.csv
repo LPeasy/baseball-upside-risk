@@ -1,0 +1,10 @@
+metric,value,unit,source
+average_salary_2026,5335966.0,USD/year,AP Opening Day 2026 salary study
+median_salary_2026,1400000.0,USD/year,AP Opening Day 2026 salary study
+minimum_salary_2026,780000.0,USD/year,AP Opening Day 2026 salary study
+count_players_earning_1m_plus_2026,519.0,players,AP Opening Day 2026 salary study
+count_players_earning_10m_plus_2026,168.0,players,AP Opening Day 2026 salary study
+count_players_earning_20m_plus_2026,74.0,players,AP Opening Day 2026 salary study
+count_players_earning_30m_plus_2026,19.0,players,AP Opening Day 2026 salary study
+top_50_share_total_salary_2026,0.3,share,AP Opening Day 2026 salary study
+top_100_share_total_salary_2026,0.49,share,AP Opening Day 2026 salary study

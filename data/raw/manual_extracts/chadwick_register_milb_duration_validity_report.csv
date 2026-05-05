@@ -1,0 +1,8 @@
+validity_check,value,status,note
+model_cohort_rows_2012_2016_rounds_1_20,3100,pass,Modern draft validation cohort used for MiLB duration proxy.
+register_match_coverage_share,0.8796774193548387,pass,Share of model cohort with a unique Chadwick Register professional-span match.
+ambiguous_register_match_share,0.02193548387096774,pass,Ambiguous name/pro-span matches are excluded from the duration distribution.
+milb_only_duration_player_count,1863,pass,MiLB-only terminal state has the largest sample and drives the non-MLB payoff.
+minimum_terminal_state_player_count,52,pass,All terminal-state duration buckets should have enough matched players for p10/median/p90 parameters.
+milb_only_right_censoring_share,0.01610305958132045,pass,MiLB-only careers should mostly be complete for 2012-2016 draftees.
+superstar_promotes_faster_than_regular,True,pass,Top-tail MLB players should generally spend fewer calendar years in the minors than regular MLB players.

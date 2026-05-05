@@ -1,0 +1,16 @@
+issue_type,overall_pick,spotrac_player,spotrac_team,external_player,external_team,detail
+identity_mismatch,18,Kayson Cunningham,ARI,Kayson Cunning,Arizona Diamondbacks,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,37,Slater de Brun,BAL,Slater de Brun,Tampa Bay Rays,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,40,Zach Root,LAD,Zachary Root,Los Angeles Dodgers,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,111,Miguel Sime,WSH,Miguel Sime Jr.,Washington Nationals,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,125,Josh Flores,MIL,Joshua Flores,Milwaukee Brewers,Spotrac and external identity JSON disagree on player name or team.
+missing_external_pick,132,Luke Hill,CLE,,,External identity JSON has no row for this Spotrac pick.
+duplicate_external_pick,143,Tim Piasentin,TOR,Luke Hill; Tim Piasentin,Cleveland Guardians; Toronto Blue Jays,External identity JSON has multiple rows for this pick; Spotrac pick table is used as preferred identity.
+identity_mismatch,147,James Quinn-Irons,TB,Quinn-Irons James,Tampa Bay Rays,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,188,Tyriqu Kemp,KC,Tyriq Kemp,Kansas City Royals,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,206,Cam Maldonado,SF,Cameron Maldonado,San Francisco Giants,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,232,Danny Thompson,TOR,Danny Thompson Jr.,Toronto Blue Jays,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,301,Justin Stransky,CHC,Justin transky,Chicago Cubs,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,479,Jonathan Stevens,MIN,Jonathan Steven,Minnesota Twins,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,510,Cameron Nickens,STL,Cameron Nicken,St. Louis Cardinals,Spotrac and external identity JSON disagree on player name or team.
+identity_mismatch,586,Andrew Sentlinger,CHW,Andrew Sentling,Chicago White Sox,Spotrac and external identity JSON disagree on player name or team.
