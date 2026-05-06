@@ -1,0 +1,10 @@
+check,status,observed,expected,note
+lahman_salary_year_coverage,pass,1985-2016,1985-2016,Lahman salary table should cover the documented salary period.
+lahman_salary_schema,pass,"['lgID', 'playerID', 'salary', 'teamID', 'yearID']",required columns,Player-level salary table must have the Lahman salary schema.
+team_payroll_2026_ap_present,pass,"[2015, 2016, 2026]",includes 2026,Current AP salary extract should be joined into summary history.
+ap_current_extract_player_count,pass,942,>=900,Current AP player-level extract should cover opening-day roster / injured-list salaries.
+minimum_salary_year_coverage,pass,1990-2026,1990-2026,Minimum salary table should cover at least 1990-2026.
+minimum_salary_2022_2026_cba_crosscheck,pass,"{2022: 700000, 2023: 720000, 2024: 740000, 2025: 760000, 2026: 780000}","{2022: 700000, 2023: 720000, 2024: 740000, 2025: 760000, 2026: 780000}",Minimum salary values must match the MLBPA 2022-2026 CBA.
+cbt_threshold_year_coverage,pass,2003-2026,2003-2026,CBT threshold table should cover at least 2003-2026.
+cbt_threshold_2022_2026_cba_crosscheck,pass,"{2022: 230000000, 2023: 233000000, 2024: 237000000, 2025: 241000000, 2026: 244000000}","{2022: 230000000, 2023: 233000000, 2024: 237000000, 2025: 241000000, 2026: 244000000}",CBT thresholds must match the MLBPA/MLB 2022-2026 CBA values.
+projection_rate_ordering,pass,"{'low': 0.014881877721601766, 'mode': 0.034, 'high': 0.056}",0 <= low <= mode <= high < 12%,Projection distribution should be ordered and below the sanity ceiling.

@@ -196,7 +196,7 @@ def modern_validation_summary(project_root: Path, allow_network: bool = True) ->
                     "p_mlb_3plus_seasons_all_drafted": group["mlb_3plus_seasons_flag"].mean(),
                     **{f"p_{state.lower()}": counts.get(state, 0) / drafted for state in TERMINAL_STATES},
                     "match_ambiguity_share": (group["match_status"] == "ambiguous_name_earliest_debut").mean(),
-                    "limitation": "All-drafted validation, not conditional on signed players; historical signed/unsigned status is needed before replacing SABR/Karcher signed-player probabilities.",
+                    "limitation": "All-drafted validation, not conditional on signed players; production signed-player probabilities come from drafted_to_mlb_signed_modern_validation.csv after the signed-status gate passes.",
                 }
             )
     return pd.DataFrame(rows)
@@ -213,7 +213,7 @@ def write_validity_report(project_root: Path, outcomes: pd.DataFrame) -> pd.Data
         ("ambiguous_name_match_share", (outcomes["match_status"] == "ambiguous_name_earliest_debut").mean(), "pass" if (outcomes["match_status"] == "ambiguous_name_earliest_debut").mean() <= 0.01 else "review", "Ambiguous Lahman name matches are rare and resolved to earliest post-draft debut."),
         ("round_1_reached_mlb_rate", by_round.get("1", 0), "pass" if by_round.get("1", 0) >= 0.50 else "review", "Round 1 should have a materially higher MLB appearance rate than later rounds."),
         ("first10_round_rank_correlation", rank_corr, "pass" if pd.notna(rank_corr) and rank_corr >= 0.70 else "review", "MLB appearance rate should generally decline across rounds 1-10, allowing sampling noise."),
-        ("signed_status_blocker", 1, "blocked", "Draft JSON lacks historical signed/unsigned status, so this table validates all-drafted outcomes and does not replace signed-player SABR/Karcher probabilities."),
+        ("signed_status_blocker", 1, "blocked", "Draft JSON lacks historical signed/unsigned status, so this table remains all-drafted audit context; signed-player production probabilities come from the separate signed-status gate and signed-conditioned validation output."),
     ]
     report = pd.DataFrame(rows, columns=["validity_check", "value", "status", "note"])
     path = project_root / MODERN_DRAFT_VALIDITY_FILE

@@ -21,12 +21,42 @@ from .sources import MANUAL_UPGRADE_TEMPLATES, ensure_manual_upgrade_templates
 from .career_lengths import CAREER_LENGTH_PLAYER_FILE, CAREER_LENGTH_VALIDITY_FILE
 from .career_earnings import BREF_CAREER_SALARY_FILE, CAREER_EARNINGS_VALIDITY_FILE, SPOTRAC_CAREER_EARNINGS_FILE, validate_top100
 from .mlb_salaries import AP_SALARY_ANCHORS, find_player_salary_extract, validate_player_salary_extract
+from .salary_escalation import (
+    CBT_THRESHOLD_BY_YEAR,
+    CBT_THRESHOLDS_FILE,
+    LAHMAN_SALARIES_FILE,
+    MINIMUM_SALARY_BY_YEAR,
+    MINIMUM_SALARY_FILE,
+    SALARY_DISTRIBUTION_FILE,
+    TEAM_PAYROLL_FILE,
+    VALIDITY_FILE as SALARY_ESCALATION_VALIDITY_FILE,
+)
 from .modern_draft_outcomes import MODERN_DRAFT_OUTCOMES_FILE, MODERN_DRAFT_VALIDITY_FILE
 from .milb_durations import MILB_DURATION_PLAYER_FILE, MILB_DURATION_VALIDITY_FILE
+from .retrosheet import (
+    RETROSHEET_ALLPLAYERS_FILE,
+    RETROSHEET_BIOFILE_FILE,
+    RETROSHEET_ROLE_VALIDATION_FILE,
+    RETROSHEET_ROLE_VALIDITY_FILE,
+    RETROSHEET_ZIP_INVENTORY_FILE,
+)
+from .residual_research import (
+    DRAFT_PICK_BIO_STATUS_FILE,
+    HISTORICAL_DRAFT_SIGNING_STATUS_FILE,
+    HISTORICAL_DRAFT_SIGNING_VALIDITY_FILE,
+    KNOWN_MILB_LEVELS,
+    MILB_LEVEL_PROGRESSION_FILE,
+    MILB_LEVEL_PROGRESSION_VALIDITY_FILE,
+    NIL_RESEARCH_REGISTER_FILE,
+)
 
 
 class ValidationError(ValueError):
     pass
+
+
+MODEL_ROUND_BUCKETS = {str(i) for i in range(1, 11)} | {"11_to_15", "16_to_20"}
+MODERN_SIGNED_PROBABILITY_BASIS = "modern_signed_2012_2016_public_signed_status_lahman"
 
 
 def _read_csv(path: Path) -> pd.DataFrame:
@@ -206,6 +236,69 @@ def _validate_mlb_salary_distribution(df: pd.DataFrame, project_root: Path) -> N
             raise ValidationError(f"{metric} count is outside AP anchor tolerance")
 
 
+def _validate_salary_escalation_inputs(df: pd.DataFrame, project_root: Path) -> None:
+    if "metric" not in df.columns:
+        return
+    for col in ["low", "mode", "high"]:
+        numeric = pd.to_numeric(df[col], errors="coerce")
+        if numeric.isna().any() or (numeric < 0).any() or (numeric >= 0.12).any():
+            raise ValidationError(f"salary_escalation_inputs.csv has invalid {col}; rates must be in [0, 12%)")
+    ordered = pd.to_numeric(df["low"], errors="coerce") <= pd.to_numeric(df["mode"], errors="coerce")
+    ordered &= pd.to_numeric(df["mode"], errors="coerce") <= pd.to_numeric(df["high"], errors="coerce")
+    if not ordered.all():
+        raise ValidationError("salary_escalation_inputs.csv has low/mode/high ordering violation")
+    revenue_rows = df["metric"].astype(str).str.contains("revenue", case=False, na=False)
+    core_types = df["input_type"].astype(str).isin(["empirical", "derived", "derived_proxy"])
+    if (revenue_rows & core_types).any():
+        raise ValidationError("salary_escalation_inputs.csv must not use revenue rows as core model inputs")
+
+    projection = df[df["metric"] == "salary_escalation_projection_v1"]
+    if projection.empty:
+        raise ValidationError("salary_escalation_inputs.csv missing salary_escalation_projection_v1")
+    if projection.iloc[0]["input_type"] != "derived":
+        return
+
+    for rel in [LAHMAN_SALARIES_FILE, TEAM_PAYROLL_FILE, SALARY_DISTRIBUTION_FILE, MINIMUM_SALARY_FILE, CBT_THRESHOLDS_FILE, SALARY_ESCALATION_VALIDITY_FILE]:
+        if not (project_root / rel).exists():
+            raise ValidationError(f"salary_escalation_inputs.csv derived row is present but {rel} is missing")
+
+    salaries = pd.read_csv(project_root / LAHMAN_SALARIES_FILE)
+    salary_years = pd.to_numeric(salaries["yearID"], errors="coerce").dropna().astype(int)
+    if salary_years.min() != 1985 or salary_years.max() != 2016:
+        raise ValidationError("Lahman salary extract must cover 1985-2016")
+
+    extract = find_player_salary_extract(project_root)
+    if not extract:
+        raise ValidationError("salary_escalation_inputs.csv derived row requires current AP player-level salary extract")
+    _, raw = extract
+    validate_player_salary_extract(raw)
+    if len(raw) < 900:
+        raise ValidationError("Current AP salary extract has fewer than 900 rows")
+
+    minimum = pd.read_csv(project_root / MINIMUM_SALARY_FILE)
+    min_years = pd.to_numeric(minimum["year"], errors="coerce").dropna().astype(int)
+    if min_years.min() > 1990 or min_years.max() < 2026:
+        raise ValidationError("minimum salary extract must cover at least 1990-2026")
+    observed_min = dict(zip(pd.to_numeric(minimum["year"], errors="coerce").astype(int), pd.to_numeric(minimum["minimum_salary_usd"], errors="coerce").astype(int)))
+    for year in [2022, 2023, 2024, 2025, 2026]:
+        if observed_min.get(year) != MINIMUM_SALARY_BY_YEAR[year]:
+            raise ValidationError(f"minimum salary {year} does not match CBA anchor")
+
+    cbt = pd.read_csv(project_root / CBT_THRESHOLDS_FILE)
+    cbt_years = pd.to_numeric(cbt["year"], errors="coerce").dropna().astype(int)
+    if cbt_years.min() > 2003 or cbt_years.max() < 2026:
+        raise ValidationError("CBT threshold extract must cover at least 2003-2026")
+    observed_cbt = dict(zip(pd.to_numeric(cbt["year"], errors="coerce").astype(int), pd.to_numeric(cbt["base_cbt_threshold_usd"], errors="coerce").astype(int)))
+    for year in [2022, 2023, 2024, 2025, 2026]:
+        if observed_cbt.get(year) != CBT_THRESHOLD_BY_YEAR[year]:
+            raise ValidationError(f"CBT threshold {year} does not match CBA anchor")
+
+    validity = pd.read_csv(project_root / SALARY_ESCALATION_VALIDITY_FILE)
+    failed = validity[validity["status"] == "fail"]
+    if not failed.empty:
+        raise ValidationError("salary escalation validity report contains failed checks")
+
+
 def _validate_signing_bonus_distribution(df: pd.DataFrame, project_root: Path) -> None:
     for col in ["low", "mode", "high"]:
         numeric = pd.to_numeric(df[col], errors="coerce")
@@ -350,6 +443,195 @@ def _validate_modern_draft_validation(df: pd.DataFrame, project_root: Path) -> N
         raise ValidationError("modern draft outcome validity report contains failed checks")
 
 
+def _validate_historical_draft_signing_status(df: pd.DataFrame, project_root: Path) -> None:
+    populated_keys = df[pd.to_numeric(df["overall_pick"], errors="coerce").notna()].copy()
+    if not populated_keys.empty:
+        dupes = populated_keys.duplicated(["draft_year", "overall_pick"], keep=False)
+        if dupes.any():
+            keys = populated_keys.loc[dupes, ["draft_year", "overall_pick"]].head(5).to_dict("records")
+            raise ValidationError(f"historical_draft_signing_status_2012_2025.csv has duplicate primary keys: {keys}")
+    signed = df["signed_flag"].dropna().astype(str).str.strip()
+    signed = signed[signed != ""]
+    bad = signed[~signed.str.lower().isin({"signed", "unsigned"})]
+    if not bad.empty:
+        raise ValidationError("historical_draft_signing_status_2012_2025.csv signed_flag must be Signed, Unsigned, or blank")
+    conflicts = df["source_conflict_flag"].astype(str).str.lower().isin(["true", "1"]) if "source_conflict_flag" in df else pd.Series(False, index=df.index)
+    missing_notes = conflicts & (df["source_conflict_note"].fillna("").astype(str).str.strip() == "")
+    if missing_notes.any():
+        raise ValidationError("historical_draft_signing_status_2012_2025.csv has conflict flags without source_conflict_note")
+    status_path = project_root / HISTORICAL_DRAFT_SIGNING_STATUS_FILE
+    validity_path = project_root / HISTORICAL_DRAFT_SIGNING_VALIDITY_FILE
+    if signed.empty:
+        return
+    if not status_path.exists() or not validity_path.exists():
+        raise ValidationError("historical signed-status rows are present but raw extract or validity report is missing")
+    validity = pd.read_csv(validity_path)
+    failed = validity[validity["status"] == "fail"]
+    if not failed.empty:
+        raise ValidationError("historical signed-status validity report contains failed checks")
+
+
+def _validate_signing_probability_modern(df: pd.DataFrame) -> None:
+    usable = df[df["source_type"].astype(str) != "missing"].copy()
+    if usable.empty:
+        return
+    sums = pd.to_numeric(usable["p_signed"], errors="coerce") + pd.to_numeric(usable["p_unsigned"], errors="coerce")
+    if sums.sub(1.0).abs().gt(1e-9).any():
+        raise ValidationError("signing_probability_modern_by_source_round.csv has p_signed + p_unsigned violation")
+    coverage = pd.to_numeric(usable["coverage_share"], errors="coerce")
+    if coverage.isna().any() or (coverage < -1e-12).any() or (coverage > 1 + 1e-12).any():
+        raise ValidationError("signing_probability_modern_by_source_round.csv has invalid coverage_share")
+
+
+def _validate_drafted_to_mlb_signed_modern(df: pd.DataFrame) -> None:
+    usable = df[df["source_type"].astype(str) != "missing"].copy()
+    if usable.empty:
+        return
+    terminal_cols = ["p_signed_milb_only", "p_signed_mlb_cup", "p_signed_mlb_1_to_3", "p_signed_mlb_3plus", "p_signed_mlb_superstar"]
+    sums = usable[terminal_cols].apply(pd.to_numeric, errors="coerce").sum(axis=1)
+    if sums.sub(1.0).abs().gt(1e-9).any():
+        raise ValidationError("drafted_to_mlb_signed_modern_validation.csv terminal probabilities do not sum to 1")
+
+
+def _historical_signed_gate_passed(project_root: Path) -> bool:
+    path = project_root / HISTORICAL_DRAFT_SIGNING_VALIDITY_FILE
+    if not path.exists():
+        return False
+    validity = pd.read_csv(path)
+    required = {
+        "signed_status_coverage_share",
+        "model_cohort_signed_status_coverage_share",
+        "duplicate_primary_key_count",
+        "source_conflict_count",
+        "signed_conditioned_branch_sums_valid",
+    }
+    rows = validity[validity["validity_check"].isin(required)]
+    return set(rows["validity_check"]) == required and rows["status"].astype(str).str.lower().eq("pass").all()
+
+
+def _validate_production_drafted_to_mlb_probability(df: pd.DataFrame, project_root: Path) -> None:
+    if not _historical_signed_gate_passed(project_root):
+        return
+    non_production = df[(df["source_type"].astype(str) != "all_sources") | (df["position_group"].astype(str) != "all")]
+    if not non_production.empty:
+        raise ValidationError("drafted_to_mlb_probability.csv must not mix source-specific Karcher rows into production after modern gate passes")
+    buckets = set(df["round_bucket"].astype(str))
+    if buckets != MODEL_ROUND_BUCKETS:
+        raise ValidationError(f"drafted_to_mlb_probability.csv modern production buckets mismatch: {sorted(buckets)}")
+    bad_basis = df["probability_basis"].astype(str) != MODERN_SIGNED_PROBABILITY_BASIS
+    if bad_basis.any():
+        raise ValidationError("drafted_to_mlb_probability.csv must use modern signed-cohort probability_basis after gate passes")
+
+
+def _validate_modern_vs_karcher_comparison(df: pd.DataFrame) -> None:
+    usable = df[df["round_bucket"].fillna("").astype(str).str.strip() != ""].copy()
+    if usable.empty:
+        return
+    buckets = set(usable["round_bucket"].astype(str))
+    if buckets != MODEL_ROUND_BUCKETS:
+        raise ValidationError(f"drafted_to_mlb_probability_modern_vs_karcher.csv bucket mismatch: {sorted(buckets)}")
+    for _, row in usable.iterrows():
+        if abs((float(row["modern_mlb_pct"]) - float(row["karcher_mlb_pct"])) - float(row["delta_mlb_pct"])) > 1e-9:
+            raise ValidationError("drafted_to_mlb_probability_modern_vs_karcher.csv has invalid MLB delta")
+        if abs((float(row["modern_3plus_pct"]) - float(row["karcher_3plus_pct"])) - float(row["delta_3plus_pct"])) > 1e-9:
+            raise ValidationError("drafted_to_mlb_probability_modern_vs_karcher.csv has invalid 3-plus delta")
+
+
+def _validate_retrosheet_role_validation(df: pd.DataFrame, project_root: Path) -> None:
+    if df["retrosheet_match_status"].astype(str).eq("missing").all():
+        return
+    source_text = " ".join(
+        df[col].fillna("").astype(str).str.cat(sep=" ")
+        for col in ["source_url_or_file", "source_table"]
+        if col in df
+    ).lower()
+    if "/gamelogs/" in source_text or "/boxesetc/" in source_text:
+        raise ValidationError("retrosheet_mlb_career_role_validation_2012_2016.csv references a disallowed Retrosheet crawl path")
+    if not df["limitation_note"].astype(str).str.contains("Retrosheet attribution", regex=False).all():
+        raise ValidationError("Retrosheet role validation rows must carry Retrosheet attribution in limitation_note")
+    keyed = df[pd.to_numeric(df["overall_pick"], errors="coerce").notna()].copy()
+    if not keyed.empty:
+        dupes = keyed.duplicated(["draft_year", "overall_pick"], keep=False)
+        if dupes.any():
+            raise ValidationError("retrosheet_mlb_career_role_validation_2012_2016.csv has duplicate draft_year + overall_pick rows")
+    for rel in [RETROSHEET_BIOFILE_FILE, RETROSHEET_ALLPLAYERS_FILE, RETROSHEET_ZIP_INVENTORY_FILE, RETROSHEET_ROLE_VALIDATION_FILE, RETROSHEET_ROLE_VALIDITY_FILE]:
+        if not (project_root / rel).exists():
+            raise ValidationError(f"Retrosheet role validation output is present but {rel} is missing")
+    mlb = df[df["mlb_appearance_flag_lahman"].astype(str).str.lower().isin(["true", "1"])].copy()
+    identified = mlb[mlb["lahman_player_id"].fillna("").astype(str).str.strip() != ""]
+    if not identified.empty:
+        coverage = identified["retrosheet_id"].fillna("").astype(str).str.strip().ne("").mean()
+        if coverage < 0.99:
+            raise ValidationError("Retrosheet ID coverage for Lahman-identified MLB rows is below 99%")
+    matched = df[df["retrosheet_id"].fillna("").astype(str).str.strip() != ""]
+    if not matched.empty and matched["dominant_role"].fillna("").astype(str).eq("missing").mean() > 0.01:
+        raise ValidationError("Retrosheet matched rows have too many missing dominant_role values")
+    validity = pd.read_csv(project_root / RETROSHEET_ROLE_VALIDITY_FILE)
+    failed = validity[validity["status"] == "fail"]
+    if not failed.empty:
+        raise ValidationError("Retrosheet role validation report contains failed checks")
+
+
+def _validate_milb_level_progression(df: pd.DataFrame, project_root: Path) -> None:
+    if df["acquisition_path"].astype(str).eq("missing").all():
+        return
+    bad_levels = set(df["level"].dropna().astype(str)) - KNOWN_MILB_LEVELS
+    if bad_levels:
+        raise ValidationError(f"milb_level_progression_2012_2016.csv has unknown levels: {sorted(bad_levels)}")
+    fractions = pd.to_numeric(df["game_weighted_level_fraction"], errors="coerce")
+    if fractions.isna().any() or (fractions < -1e-12).any() or (fractions > 1 + 1e-12).any():
+        raise ValidationError("milb_level_progression_2012_2016.csv has invalid game-weighted fractions")
+    sums = df.assign(_fraction=fractions).groupby(["draft_year", "overall_pick", "season"])["_fraction"].sum()
+    if sums.gt(1.000001).any():
+        raise ValidationError("milb_level_progression_2012_2016.csv player-season fractions sum above 1")
+    if not df["duration_basis"].astype(str).str.contains("proxy", case=False, na=False).all():
+        raise ValidationError("milb_level_progression_2012_2016.csv must label rows as a proxy, not exact service time")
+    player_file = project_root / MILB_LEVEL_PROGRESSION_FILE
+    validity_file = project_root / MILB_LEVEL_PROGRESSION_VALIDITY_FILE
+    if not player_file.exists() or not validity_file.exists():
+        raise ValidationError("MiLB level progression rows are present but raw extract or validity report is missing")
+    validity = pd.read_csv(validity_file)
+    failed = validity[validity["status"] == "fail"]
+    if not failed.empty:
+        raise ValidationError("MiLB level progression validity report contains failed checks")
+
+
+def _validate_nil_research_register(df: pd.DataFrame, project_root: Path) -> None:
+    actual_rows = df[df["amount_level"].astype(str).str.contains("actual_contract", case=False, na=False)]
+    if not actual_rows.empty:
+        allowed = actual_rows["actual_amount_allowed"].astype(str).str.lower().isin(["true", "1"])
+        licensed_or_foia = actual_rows["nil_data_mode"].astype(str).isin(["licensed_actuals", "foia_redacted"])
+        acquired = actual_rows["status"].astype(str).eq("acquired")
+        if (~(allowed & licensed_or_foia & acquired)).any():
+            raise ValidationError("NIL actual contract amounts may only be used from acquired licensed/FOIA/explicit public records")
+    proxy_actuals = df[
+        df["nil_data_mode"].astype(str).eq("proxy")
+        & df["amount_level"].astype(str).str.contains("actual_contract", case=False, na=False)
+    ]
+    if not proxy_actuals.empty:
+        raise ValidationError("NIL proxy rows are mislabeled as actual contracts")
+    register_file = project_root / NIL_RESEARCH_REGISTER_FILE
+    if not register_file.exists():
+        raise ValidationError("NIL research register raw extract is missing")
+
+
+def _validate_draft_pick_bio_status(df: pd.DataFrame, project_root: Path) -> None:
+    keyed = df[pd.to_numeric(df["overall_pick"], errors="coerce").notna()].copy()
+    if not keyed.empty:
+        dupes = keyed.duplicated(["draft_year", "overall_pick"], keep=False)
+        if dupes.any():
+            raise ValidationError("draft_pick_bio_status_2025.csv has duplicate draft_year + overall_pick rows")
+    if not df["too_recent_for_outcome_tracking"].astype(str).str.lower().isin(["true", "1"]).all():
+        raise ValidationError("draft_pick_bio_status_2025.csv must keep too_recent_for_outcome_tracking=true")
+    populated = df[["birth_date", "hometown", "highest_level_reached", "mlb_appearance_flag"]].fillna("").astype(str).apply(lambda col: col.str.strip() != "").any(axis=1)
+    missing_source = populated & (df["source_table"].fillna("").astype(str).str.strip() == "")
+    if missing_source.any():
+        raise ValidationError("draft_pick_bio_status_2025.csv has populated bio/status rows without source_table")
+    raw_file = project_root / DRAFT_PICK_BIO_STATUS_FILE
+    if not raw_file.exists():
+        raise ValidationError("2025 draft bio/status raw extract is missing")
+
+
 def _validate_branch_sums(datasets: dict[str, pd.DataFrame]) -> None:
     trans = datasets["transition_probabilities.csv"]
     for node_id, group in trans.groupby("node_id"):
@@ -366,6 +648,18 @@ def _validate_branch_sums(datasets: dict[str, pd.DataFrame]) -> None:
     if bad.any():
         raise ValidationError("signing p_signed + p_unsigned violation")
 
+    signing_prior = datasets["signing_probability_sabr_karcher_prior.csv"]
+    prior_bad = (signing_prior["p_signed"] + signing_prior["p_unsigned"] - 1.0).abs() > 1e-9
+    if prior_bad.any():
+        raise ValidationError("SABR/Karcher signing prior p_signed + p_unsigned violation")
+
+    modern_signing = datasets["signing_probability_modern_by_source_round.csv"]
+    modern_usable = modern_signing[modern_signing["source_type"].astype(str) != "missing"]
+    if not modern_usable.empty:
+        modern_bad = (modern_usable["p_signed"] + modern_usable["p_unsigned"] - 1.0).abs() > 1e-9
+        if modern_bad.any():
+            raise ValidationError("modern signing p_signed + p_unsigned violation")
+
     mlb = datasets["drafted_to_mlb_probability.csv"]
     group_cols = ["source_type", "round_bucket"]
     if "position_group" in mlb.columns:
@@ -374,6 +668,23 @@ def _validate_branch_sums(datasets: dict[str, pd.DataFrame]) -> None:
         total = group["probability"].sum()
         if abs(total - 1.0) > 1e-9:
             raise ValidationError(f"drafted_to_mlb group {key} sums to {total}")
+
+    mlb_prior = datasets["drafted_to_mlb_probability_sabr_karcher_prior.csv"]
+    prior_group_cols = ["source_type", "round_bucket"]
+    if "position_group" in mlb_prior.columns:
+        prior_group_cols = ["source_type", "position_group", "round_bucket"]
+    for key, group in mlb_prior.groupby(prior_group_cols):
+        total = group["probability"].sum()
+        if abs(total - 1.0) > 1e-9:
+            raise ValidationError(f"SABR/Karcher drafted_to_mlb prior group {key} sums to {total}")
+
+    signed_modern = datasets["drafted_to_mlb_signed_modern_validation.csv"]
+    signed_usable = signed_modern[signed_modern["source_type"].astype(str) != "missing"]
+    if not signed_usable.empty:
+        terminal_cols = ["p_signed_milb_only", "p_signed_mlb_cup", "p_signed_mlb_1_to_3", "p_signed_mlb_3plus", "p_signed_mlb_superstar"]
+        sums = signed_usable[terminal_cols].sum(axis=1)
+        if (sums - 1.0).abs().gt(1e-9).any():
+            raise ValidationError("signed-conditioned modern terminal probabilities do not sum to 1")
 
 
 def validate_outputs(output_dir: Path, project_root: Path | None = None) -> None:
@@ -396,6 +707,8 @@ def validate_outputs(output_dir: Path, project_root: Path | None = None) -> None
             _validate_draft_pick_blanks(df)
         if filename == "mlb_salary_distribution_inputs.csv":
             _validate_mlb_salary_distribution(df, project_root)
+        if filename == "salary_escalation_inputs.csv":
+            _validate_salary_escalation_inputs(df, project_root)
         if filename == "signing_bonus_distribution.csv":
             _validate_signing_bonus_distribution(df, project_root)
         if filename == "milb_payoff_inputs.csv":
@@ -406,6 +719,24 @@ def validate_outputs(output_dir: Path, project_root: Path | None = None) -> None
             _validate_superstar_tail(df, project_root)
         if filename == "drafted_to_mlb_modern_validation.csv":
             _validate_modern_draft_validation(df, project_root)
+        if filename == "drafted_to_mlb_probability.csv":
+            _validate_production_drafted_to_mlb_probability(df, project_root)
+        if filename == "drafted_to_mlb_probability_modern_vs_karcher.csv":
+            _validate_modern_vs_karcher_comparison(df)
+        if filename == "historical_draft_signing_status_2012_2025.csv":
+            _validate_historical_draft_signing_status(df, project_root)
+        if filename == "signing_probability_modern_by_source_round.csv":
+            _validate_signing_probability_modern(df)
+        if filename == "drafted_to_mlb_signed_modern_validation.csv":
+            _validate_drafted_to_mlb_signed_modern(df)
+        if filename == "retrosheet_mlb_career_role_validation_2012_2016.csv":
+            _validate_retrosheet_role_validation(df, project_root)
+        if filename == "milb_level_progression_2012_2016.csv":
+            _validate_milb_level_progression(df, project_root)
+        if filename == "nil_baseball_player_level_research_register.csv":
+            _validate_nil_research_register(df, project_root)
+        if filename == "draft_pick_bio_status_2025.csv":
+            _validate_draft_pick_bio_status(df, project_root)
         datasets[filename] = df
     _validate_no_download_paths(datasets)
     _validate_branch_sums(datasets)

@@ -32,15 +32,17 @@ The public 2025 draft JSON is retained as a fallback identity source, but it is 
 
 The signing-bonus distribution now uses actual Spotrac signed-player bonuses by pick bucket when the repo-local PDF parse is available. This replaces the old broad slot-proxy/late-round assumption rows and validates against the 576 signed / 39 unsigned draft summary.
 
-MiLB duration now uses Chadwick Register professional playing spans matched to the 2012-2016 modern draft cohort. This replaces the prior pure scenario duration rows with empirical p10/median/p90 terminal-state rows. The proxy is still calendar-year based and not level-by-level MiLB service time.
+MiLB duration now uses Chadwick Register professional playing spans matched to the 2012-2016 modern draft cohort. This replaces the prior pure scenario duration rows with empirical p10/median/p90 terminal-state rows. The proxy is still calendar-year based and not level-by-level MiLB service time. A separate `milb_level_progression_2012_2016.csv` acquisition gate now exists for TBC MiLB Stats History or MLB Stats API level-season data; it is blocked until a level source is acquired.
 
 The MLB annual salary distribution now uses a current AP player-level salary extract when available. The complete AP agate mirror parsed to 942 opening-day roster / injured-list players and is calibrated against AP summary anchors for mean, median, salary thresholds, and top-50 concentration. AP/Washington Post summary values remain as calibration rows and as the fallback proxy if the player-level extract is unavailable.
+
+Future salary escalation now uses a lean nominal scenario rather than an unsupported revenue forecast. The low case is recent CBT threshold CAGR, the mode is AP current-year average salary growth, and the high case is AP's reported current-CBA average annual salary growth. Lahman salary and team-payroll history are retained as historical context and sanity checks. League revenue is not used as a core input in v1.
 
 MLB career length now uses SABR/Lahman appearance-season data for modern mature debut cohorts. The model parameters use 1985-2005 debuts to reduce right-censoring and produce empirical p10/median/p90 rows for cup-of-coffee, short, regular, and long-career terminal states. This is stronger than the prior pure scenario assumption, but it is still appearance-season length rather than exact MLB service time.
 
 The superstar-tail payoff now uses a public Spotrac top-100 MLB career earnings extract, with Baseball-Reference career salary leaders used as a cross-source validity check. This replaces the prior arbitrary `$100M/$250M/$600M` scenario for the tail distribution, while preserving the `$100M` threshold as an explicit model definition.
 
-Modern 2012-2018 draft outcomes are now acquired and matched to SABR/Lahman MLB appearances for validation. The model-ready validation table is useful as an all-drafted sensitivity check, but it does not replace the SABR/Karcher signed-player probabilities because historical signed/unsigned status is still missing from the public draft JSON.
+Modern 2012-2018 draft outcomes are acquired and matched to SABR/Lahman MLB appearances for validation. The all-drafted validation table remains an audit/sensitivity check. The public-first 2012-2025 signed-status table and signed-conditioned 2012-2016 rounds 1-20 validation table now pass the production gates, so all-source `drafted_to_mlb_probability.csv` rows use modern signed-cohort evidence. SABR/Karcher priors are retained separately for audit/sensitivity and source/position context.
 
 The NIL module now uses baseball-specific public anchors from NCAA NIL Assist where available, supplemented by Opendorse baseball top-end NIL references. NIL remains a sensitivity module because the dashboard is aggregate disclosure data, can update over time, and does not publish a direct unique baseball NIL-earner denominator.
 
@@ -52,7 +54,7 @@ NIL is optional. The core baseball pathway must run with the NIL scenario set to
 
 Good enough for class submission: denominator anchors, draft source mix, signing probability, draft-to-MLB probabilities, MiLB salary ranges, MLB salary anchors, and transparent weak assumptions exist and validate.
 
-Not final enough for a strong empirical model: player bio data, mature 2025 career outcomes, historical signed/unsigned status for modern draft cohorts, level-by-level MiLB progression, player-level baseball NIL data, pitcher-vs-position-player career-length splits, complete career earnings below the top 100, and player-level salary trajectory by career year are still missing or weak.
+Not final enough for a strong empirical model: historical/current signed status is now acquired and promoted for production all-source signing/outcome rows, but source/position-specific modern outcome detail, level-by-level MiLB progression, player-level baseball NIL actuals, and 2025 draftee bio/current-status enrichment remain incomplete. Pitcher-vs-position-player career-length splits, complete career earnings below the top 100, and player-level salary trajectory by career year are also still missing or weak.
 
 ## Validation checks
 

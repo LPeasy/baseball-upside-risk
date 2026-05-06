@@ -1,0 +1,10 @@
+validity_check,value,status,note
+retrosheet_biofile_schema,True,pass,Required Retrosheet biofile columns are available.
+retrosheet_allplayers_schema,True,pass,Required Retrosheet allplayers columns are available.
+duplicate_draft_primary_key_count,0,pass,No duplicate draft_year + overall_pick rows are allowed.
+retrosheet_id_coverage_lahman_mlb_rows,0.9976851851851852,pass,Coverage gate: Retrosheet ID on >=99% of Lahman-identified MLB rows.
+retrosheet_role_populated_share,0.9976798143851509,pass,Matched Retrosheet rows should carry a dominant MLB role.
+career_games_reconciliation_share,0.7134570765661253,review,Retrosheet career games should reconcile closely to Lahman career games.
+name_fallback_match_share,0.0034802784222737818,pass,Name fallback matches are flagged and should remain rare.
+retrosheet_robots_compliance,True,pass,Acquisition allowlist uses /downloads ZIP files only; it does not crawl /boxesetc/ or /gamelogs/.
+retrosheet_attribution_present,True,pass,Retrosheet attribution is carried in row metadata.

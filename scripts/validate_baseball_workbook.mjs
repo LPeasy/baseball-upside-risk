@@ -7,7 +7,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..");
 const workbookPath = path.resolve(process.argv[2] || path.join(projectRoot, "outputs", "workbooks", "pro_baseball_upside_model_skeleton.xlsx"));
-const dataDir = path.join(projectRoot, "pro_baseball_upside_model_codex_package", "data");
+const seedDataDir = path.join(projectRoot, "pro_baseball_upside_model_codex_package", "data");
+const modelReadyDir = path.join(projectRoot, "outputs", "model_ready");
 const logDir = path.join(projectRoot, "outputs", "logs");
 
 const requiredTabs = [
@@ -29,7 +30,7 @@ const requiredTabs = [
   "Checks",
 ];
 
-const csvFiles = [
+const seedCsvFiles = [
   "seed_inputs.csv",
   "transition_probabilities_seed.csv",
   "draft_source_summary_2025.csv",
@@ -41,6 +42,39 @@ const csvFiles = [
   "source_register.csv",
   "terminal_states.csv",
   "workbook_tabs.csv",
+];
+
+const modelReadyCsvFiles = [
+  "transition_probabilities.csv",
+  "draft_pick_level_2025.csv",
+  "draft_source_distribution.csv",
+  "signing_probability_by_source_round.csv",
+  "signing_probability_sabr_karcher_prior.csv",
+  "signing_bonus_distribution.csv",
+  "drafted_to_mlb_probability.csv",
+  "drafted_to_mlb_probability_sabr_karcher_prior.csv",
+  "drafted_to_mlb_probability_modern_vs_karcher.csv",
+  "drafted_to_mlb_modern_validation.csv",
+  "historical_draft_signing_status_2012_2025.csv",
+  "signing_probability_modern_by_source_round.csv",
+  "drafted_to_mlb_signed_modern_validation.csv",
+  "retrosheet_mlb_career_role_validation_2012_2016.csv",
+  "milb_payoff_inputs.csv",
+  "milb_level_progression_2012_2016.csv",
+  "mlb_salary_distribution_inputs.csv",
+  "salary_escalation_inputs.csv",
+  "career_length_distribution.csv",
+  "superstar_tail_inputs.csv",
+  "nil_scenario_inputs.csv",
+  "nil_baseball_player_level_research_register.csv",
+  "draft_pick_bio_status_2025.csv",
+  "data_quality_register.csv",
+  "model_card_inputs.csv",
+];
+
+const importGroups = [
+  { sourceGroup: "seed", baseDir: seedDataDir, files: seedCsvFiles },
+  { sourceGroup: "model_ready", baseDir: modelReadyDir, files: modelReadyCsvFiles },
 ];
 
 const requiredNamedRanges = [
@@ -55,6 +89,7 @@ const requiredNamedRanges = [
   "MLB_AVG_SALARY",
   "MLB_MEDIAN_SALARY",
   "MLB_MIN_SALARY",
+  "P_MLB_1_TO_3_BRANCH",
 ];
 
 const { FileBlob, SpreadsheetFile } = await loadArtifactTool();
@@ -136,23 +171,59 @@ async function checkDataImportLog() {
   const logPath = path.join(logDir, "data_import_log.md");
   await assertExists(logPath, "Data import log");
   const logText = await fs.readFile(logPath, "utf8");
-  for (const file of csvFiles) {
-    const rows = parseCsv(await fs.readFile(path.join(dataDir, file), "utf8")).rows.length;
-    if (!logText.includes(`| ${file} | ${rows} |`)) failures.push(`Data import log missing expected row count for ${file}: ${rows}`);
+  for (const group of importGroups) {
+    for (const file of group.files) {
+      const rows = parseCsv(await fs.readFile(path.join(group.baseDir, file), "utf8")).rows.length;
+      const expected = `| ${group.sourceGroup} | ${file} | ${rows} |`;
+      if (!logText.includes(expected)) failures.push(`Data import log missing expected row count for ${group.sourceGroup}/${file}: ${rows}`);
+    }
+  }
+  for (const externalFile of ["historical_draft_signing_status_2012_2025.csv", "draft_pick_level_2025.csv", "draft_pick_bio_status_2025.csv"]) {
+    if (!logText.includes(`| model_ready | ${externalFile} |`) || !logText.includes("| external_source_table | External only |")) {
+      failures.push(`Bulk model-ready file is not recorded as external-only in data import log: ${externalFile}`);
+    }
   }
 }
 
 async function checkWorkbookContent(workbook) {
-  const dataInspect = await workbook.inspect({ kind: "region", sheetId: "Data", range: "A1:J220", maxChars: 50000 });
-  const dataText = dataInspect.ndjson;
-  for (const file of csvFiles) {
-    if (!dataText.includes(file)) failures.push(`Data tab does not visibly include imported filename: ${file}`);
+  const visibleImportFiles = [
+    "seed_inputs.csv",
+    "transition_probabilities_seed.csv",
+    "source_register.csv",
+    "transition_probabilities.csv",
+    "signing_bonus_distribution.csv",
+    "drafted_to_mlb_probability.csv",
+    "milb_payoff_inputs.csv",
+    "mlb_salary_distribution_inputs.csv",
+    "salary_escalation_inputs.csv",
+    "career_length_distribution.csv",
+    "superstar_tail_inputs.csv",
+    "nil_scenario_inputs.csv",
+    "data_quality_register.csv",
+  ];
+  for (const file of visibleImportFiles) {
+    const match = await workbook.inspect({ kind: "match", searchTerm: file, options: { maxResults: 20 }, summary: `Data manifest file ${file}` });
+    if (!match.ndjson.includes('"sheet":"Data"')) failures.push(`Data tab does not include imported filename: ${file}`);
   }
+  const storageMatch = await workbook.inspect({ kind: "match", searchTerm: "external_source_table", options: { maxResults: 50 }, summary: "External source table markers" });
+  if (!storageMatch.ndjson.includes('"sheet":"Data"')) failures.push("Data tab manifest does not mark bulk model-ready tables as external_source_table.");
 
   const stochasticInspect = await workbook.inspect({ kind: "table", range: "Stochastic Inputs!A1:J20", include: "values,formulas", tableMaxRows: 20, tableMaxCols: 10 });
   const stochasticText = stochasticInspect.ndjson;
   if (!stochasticText.includes("TODO_DATA_UPGRADE")) failures.push("Stochastic Inputs tab does not retain TODO_DATA_UPGRADE flags.");
+  if (!stochasticText.includes("NIL_OFF_BASELINE") || !stochasticText.includes("nil_off")) failures.push("Stochastic Inputs tab does not show NIL-off baseline selection.");
   if (!stochasticText.includes("RiskPert")) failures.push("Stochastic Inputs tab does not retain @RISK RiskPert placeholder formulas.");
+
+  const modelInspect = await workbook.inspect({ kind: "table", range: "Model!A17:F55", include: "values,formulas", tableMaxRows: 45, tableMaxCols: 6 });
+  const modelText = modelInspect.ndjson;
+  for (const expected of ["P_MLB_1_TO_3_BRANCH", "Weighted modern signed-cohort", "Spotrac top-100", "signing_bonus_distribution.csv"]) {
+    if (!modelText.includes(expected)) failures.push(`Model tab missing model-ready anchor evidence: ${expected}`);
+  }
+
+  const treeInspect = await workbook.inspect({ kind: "table", range: "Tree Interface!A1:F36", include: "values,formulas", tableMaxRows: 36, tableMaxCols: 6 });
+  const treeText = treeInspect.ndjson;
+  if (!treeText.includes("MLB 1-3 seasons")) failures.push("Tree Interface does not include the explicit MLB 1-3 seasons pro branch.");
+  if (!treeText.includes("P_MLB_1_TO_3_BRANCH")) failures.push("Tree Interface does not reference P_MLB_1_TO_3_BRANCH.");
 
   const checksInspect = await workbook.inspect({ kind: "table", range: "Checks!A1:F22", include: "values,formulas", tableMaxRows: 22, tableMaxCols: 6 });
   const checksText = checksInspect.ndjson;
@@ -172,8 +243,8 @@ async function renderSmoke(workbook) {
 }
 
 function renderRange(sheetName) {
-  if (sheetName === "Model") return "A1:K78";
-  if (sheetName === "Tree Interface") return "A1:F32";
+  if (sheetName === "Model") return "A1:K105";
+  if (sheetName === "Tree Interface") return "A1:F36";
   if (sheetName === "Checks") return "A1:F22";
   return "A1:J24";
 }

@@ -38,8 +38,23 @@ from .spotrac_pdf import PICKS_CSV, SPOTRAC_CANONICAL_URL, SPOTRAC_SOURCE_LOCAL_
 from .career_lengths import CAREER_LENGTH_PLAYER_FILE, SABR_LAHMAN_URL, career_length_parameters
 from .career_earnings import CAREER_EARNINGS_VALIDITY_FILE, SPOTRAC_CAREER_EARNINGS_FILE, SPOTRAC_CAREER_EARNINGS_URL, top_tail_summary
 from .mlb_salaries import AP_SALARY_ANCHORS, acquire_player_salary_extract, calibration_passes, summarize_salary_distribution
+from .salary_escalation import acquire_salary_escalation_sources, salary_escalation_inputs
 from .modern_draft_outcomes import MODERN_DRAFT_OUTCOMES_FILE, MODERN_DRAFT_VALIDITY_FILE, modern_validation_summary
 from .milb_durations import CHADWICK_REGISTER_URL, MILB_DURATION_PLAYER_FILE, MILB_DURATION_VALIDITY_FILE, milb_duration_parameters
+from .retrosheet import acquire_retrosheet_sources, retrosheet_mlb_career_role_validation
+from .residual_research import (
+    acquire_baseball_reference_draft_signing_status,
+    acquire_mlb_stats_api_milb_progression,
+    acquire_tbc_public_unknown_draft_signing_status,
+    HISTORICAL_DRAFT_SIGNING_VALIDITY_FILE,
+    drafted_to_mlb_signed_modern_validation,
+    draft_pick_bio_status_2025 as residual_draft_pick_bio_status_2025,
+    historical_draft_signing_status,
+    load_2025_bio_status_source_rows,
+    milb_level_progression,
+    nil_baseball_player_level_research_register,
+    signing_probability_modern_by_source_round,
+)
 
 
 def _record(rows: list[dict], record_id: str, attrs: dict, m: dict) -> None:
@@ -61,6 +76,17 @@ def _round_id(label: str) -> str:
     if "16" in text and "20" in text:
         return "16_to_20"
     return str(first)
+
+
+MODEL_ROUND_BUCKETS = [str(i) for i in range(1, 11)] + ["11_to_15", "16_to_20"]
+MODERN_SIGNED_PROBABILITY_BASIS = "modern_signed_2012_2016_public_signed_status_lahman"
+MODERN_TERMINAL_PROBABILITY_COLUMNS = {
+    "SIGNED_MILB_ONLY": "p_signed_milb_only",
+    "SIGNED_MLB_CUP": "p_signed_mlb_cup",
+    "SIGNED_MLB_1_TO_3": "p_signed_mlb_1_to_3",
+    "SIGNED_MLB_3PLUS": "p_signed_mlb_3plus",
+    "SIGNED_MLB_SUPERSTAR": "p_signed_mlb_superstar",
+}
 
 
 def _karcher_rounds(project_root: Path) -> list[tuple[str, int, int, float, float, float]]:
@@ -181,6 +207,58 @@ def _apply_upgrade(base: pd.DataFrame, manual: pd.DataFrame, value_cols: list[st
     return base.drop(columns=["_secondary_key", "_draft_year_key", "_overall_pick_key"])
 
 
+def _apply_2025_bio_status_source_upgrade(base: pd.DataFrame, project_root: Path) -> pd.DataFrame:
+    source = load_2025_bio_status_source_rows(project_root)
+    if source.empty:
+        return base
+    source_cols = [
+        "draft_year",
+        "overall_pick",
+        "birth_date",
+        "hometown",
+        "highest_level_reached",
+        "mlb_appearance_flag",
+        "bio_status_source",
+        "confidence_label",
+    ]
+    source = source[[col for col in source_cols if col in source.columns]].copy()
+    source["draft_year"] = source["draft_year"].map(_key_int)
+    source["overall_pick"] = source["overall_pick"].map(_key_int)
+    base = base.copy()
+    base["_draft_year_key"] = base["draft_year"].map(_key_int)
+    base["_overall_pick_key"] = base["overall_pick"].map(_key_int)
+    merged = base.merge(source, left_on=["_draft_year_key", "_overall_pick_key"], right_on=["draft_year", "overall_pick"], how="left", suffixes=("", "_source_auto"))
+    for col in ["birth_date", "hometown"]:
+        source_col = f"{col}_source_auto"
+        if source_col not in merged:
+            continue
+        blank = merged[col].isna() | (merged[col].astype(str).str.strip() == "")
+        has_source = merged[source_col].notna() & (merged[source_col].astype(str).str.strip() != "")
+        fill = blank & has_source
+        merged.loc[fill, col] = merged.loc[fill, source_col]
+        merged.loc[fill, "bio_source"] = merged.loc[fill, "bio_status_source"].fillna("")
+        confidence_col = "confidence_label_source_auto" if "confidence_label_source_auto" in merged else "confidence_label"
+        merged.loc[fill, "bio_confidence"] = merged.loc[fill, confidence_col].fillna("Medium")
+    for col in ["highest_level_reached", "mlb_appearance_flag"]:
+        source_col = f"{col}_source_auto"
+        if source_col not in merged:
+            continue
+        blank = merged[col].isna() | (merged[col].astype(str).str.strip() == "")
+        has_source = merged[source_col].notna() & (merged[source_col].astype(str).str.strip() != "")
+        fill = blank & has_source
+        merged.loc[fill, col] = merged.loc[fill, source_col]
+        merged.loc[fill, "career_status_source"] = merged.loc[fill, "bio_status_source"].fillna("")
+        confidence_col = "confidence_label_source_auto" if "confidence_label_source_auto" in merged else "confidence_label"
+        merged.loc[fill, "career_status_confidence"] = merged.loc[fill, confidence_col].fillna("Medium")
+    drop_cols = [
+        col
+        for col in merged.columns
+        if col.endswith("_source_auto")
+        or col in {"bio_status_source", "_draft_year_key", "_overall_pick_key", "draft_year_source_auto", "overall_pick_source_auto"}
+    ]
+    return merged.drop(columns=drop_cols, errors="ignore")
+
+
 def _set_missing_reasons(df: pd.DataFrame) -> pd.DataFrame:
     reasons: list[str] = []
     upgrades: list[bool] = []
@@ -204,6 +282,9 @@ def _set_missing_reasons(df: pd.DataFrame) -> pd.DataFrame:
             needs_upgrade = True
         if _blank(row["highest_level_reached"]) or _blank(row["mlb_appearance_flag"]):
             row_reasons.add("career_status:too_recent_for_outcome_tracking")
+            needs_upgrade = True
+        else:
+            row_reasons.add("career_status:current_status_only_too_recent_for_terminal_outcome_tracking")
             needs_upgrade = True
         reasons.append(";".join(sorted(row_reasons)))
         upgrades.append(needs_upgrade)
@@ -343,6 +424,7 @@ def draft_pick_level_2025(project_root: Path) -> pd.DataFrame:
     for filename, cols, source_col, confidence_col in upgrades:
         manual = _load_manual_upgrade(project_root, filename, cols)
         df = _apply_upgrade(df, manual, cols, source_col, confidence_col)
+    df = _apply_2025_bio_status_source_upgrade(df, project_root)
     return _set_missing_reasons(df)
 
 
@@ -388,7 +470,7 @@ def draft_source_distribution(values: dict[str, float]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def signing_probability_by_source_round(project_root: Path) -> pd.DataFrame:
+def signing_probability_sabr_karcher_prior(project_root: Path) -> pd.DataFrame:
     rows: list[dict] = []
     detail = _source_position_details(project_root)
     empirical_keys: set[tuple[str, str, str]] = set()
@@ -417,6 +499,47 @@ def signing_probability_by_source_round(project_root: Path) -> pd.DataFrame:
                 continue
             _record(rows, f"sign_{source_type}_all_{round_bucket}", {"source_type": source_type, "position_group": "all", "round_bucket": round_bucket, "p_signed": p_sign, "p_unsigned": 1 - p_sign}, meta("SABR/Karcher drafted-to-MLB study", SABR_URL, "1996-2011 cohorts", "Tier 4", "Medium", "assumption_proxy", True, "Source-specific signing data unavailable for this round; uses all-source historical round rate."))
     return pd.DataFrame(rows)
+
+
+def signing_probability_by_source_round(project_root: Path) -> pd.DataFrame:
+    modern = signing_probability_modern_by_source_round(project_root)
+    for cohort_role in ["current_20_round_signing_rate", "primary_outcome"]:
+        subset = modern[(modern["cohort_role"].astype(str) == cohort_role) & (modern["source_type"].astype(str) == "all_sources")].copy()
+        available = set(subset["round_bucket"].astype(str))
+        if set(MODEL_ROUND_BUCKETS) <= available:
+            rows: list[dict] = []
+            subset["round_bucket"] = subset["round_bucket"].astype(str)
+            subset = subset.set_index("round_bucket").loc[MODEL_ROUND_BUCKETS].reset_index()
+            for _, row in subset.iterrows():
+                attrs = {
+                    "source_type": "all_sources",
+                    "position_group": "all",
+                    "round_bucket": row["round_bucket"],
+                    "p_signed": row["p_signed"],
+                    "p_unsigned": row["p_unsigned"],
+                    "drafted_count": row["drafted_count"],
+                    "signed_count": row["signed_count"],
+                    "unsigned_count": row["unsigned_count"],
+                    "probability_basis": f"modern_public_signed_status_{cohort_role}",
+                }
+                _record(
+                    rows,
+                    f"sign_all_sources_all_{row['round_bucket']}",
+                    attrs,
+                    meta(
+                        "Public 2012-2025 draft signing-status acquisition",
+                        row.get("source_table", "data/raw/manual_extracts/historical_draft_signing_status_2012_2025.csv"),
+                        f"{int(row['cohort_start'])}-{int(row['cohort_end'])}",
+                        "Tier 3",
+                        "Medium-high",
+                        "derived",
+                        False,
+                        "Production all-source signing rates use modern public signed/unsigned status; SABR/Karcher rates are retained in signing_probability_sabr_karcher_prior.csv.",
+                    ),
+                )
+            return pd.DataFrame(rows)
+    prior = signing_probability_sabr_karcher_prior(project_root)
+    return prior[(prior["source_type"] == "all_sources") & (prior["position_group"] == "all")].copy()
 
 
 BONUS_BUCKETS = [
@@ -549,7 +672,7 @@ def signing_bonus_distribution(project_root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def drafted_to_mlb_probability(project_root: Path) -> pd.DataFrame:
+def drafted_to_mlb_probability_sabr_karcher_prior(project_root: Path) -> pd.DataFrame:
     rows: list[dict] = []
     def add_terminal_rows(source_type: str, position_group: str, round_bucket: str, p_mlb: float, p_3plus: float, source_name: str, note: str) -> None:
         p_superstar = p_3plus * 0.05
@@ -575,6 +698,139 @@ def drafted_to_mlb_probability(project_root: Path) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _historical_signed_status_gate_passed(project_root: Path) -> bool:
+    path = project_root / HISTORICAL_DRAFT_SIGNING_VALIDITY_FILE
+    if not path.exists():
+        return False
+    validity = pd.read_csv(path)
+    required = {
+        "signed_status_coverage_share",
+        "model_cohort_signed_status_coverage_share",
+        "duplicate_primary_key_count",
+        "source_conflict_count",
+        "signed_conditioned_branch_sums_valid",
+    }
+    rows = validity[validity["validity_check"].isin(required)]
+    if set(rows["validity_check"]) != required:
+        return False
+    return rows["status"].astype(str).str.lower().eq("pass").all()
+
+
+def _modern_signed_outcome_rows(project_root: Path) -> pd.DataFrame:
+    modern = drafted_to_mlb_signed_modern_validation(project_root)
+    if modern.empty or not _historical_signed_status_gate_passed(project_root):
+        return pd.DataFrame()
+    modern = modern[(modern["source_type"].astype(str) == "all_signed") & (modern["round_bucket"].astype(str).isin(MODEL_ROUND_BUCKETS))].copy()
+    if set(modern["round_bucket"].astype(str)) != set(MODEL_ROUND_BUCKETS):
+        return pd.DataFrame()
+    modern["round_bucket"] = modern["round_bucket"].astype(str)
+    return modern.set_index("round_bucket").loc[MODEL_ROUND_BUCKETS].reset_index()
+
+
+def drafted_to_mlb_probability(project_root: Path) -> pd.DataFrame:
+    modern = _modern_signed_outcome_rows(project_root)
+    if modern.empty:
+        prior = drafted_to_mlb_probability_sabr_karcher_prior(project_root)
+        return prior[(prior["source_type"] == "all_sources") & (prior["position_group"] == "all")].copy()
+    rows: list[dict] = []
+    for _, row in modern.iterrows():
+        for state, col in MODERN_TERMINAL_PROBABILITY_COLUMNS.items():
+            attrs = {
+                "source_type": "all_sources",
+                "position_group": "all",
+                "round_bucket": row["round_bucket"],
+                "terminal_state": state,
+                "probability": row[col],
+                "probability_basis": MODERN_SIGNED_PROBABILITY_BASIS,
+                "signed_count": row["signed_count"],
+                "p_reached_mlb_signed": row["p_reached_mlb_signed"],
+                "p_mlb_3plus_seasons_signed": row["p_mlb_3plus_seasons_signed"],
+                "source_table": row.get("source_table", ""),
+                "validation_report": row.get("validation_report", ""),
+            }
+            _record(
+                rows,
+                f"mlb_outcome_all_sources_all_{row['round_bucket']}_{state.lower()}",
+                attrs,
+                meta(
+                    "Public draft signing-status table joined to SABR/Lahman modern outcomes",
+                    row.get("source_url_or_file", row.get("source_table", "")),
+                    row.get("source_year", "2012-2016 signed draft cohorts; Lahman through 2025"),
+                    "Tier 3",
+                    "Medium-high",
+                    "derived",
+                    False,
+                    "Production signed-player terminal probabilities use modern 2012-2016 signed cohorts. SABR/Karcher priors are retained separately for sensitivity.",
+                ),
+            )
+    return pd.DataFrame(rows)
+
+
+def drafted_to_mlb_probability_modern_vs_karcher(project_root: Path) -> pd.DataFrame:
+    modern = _modern_signed_outcome_rows(project_root)
+    prior = drafted_to_mlb_probability_sabr_karcher_prior(project_root)
+    prior = prior[(prior["source_type"] == "all_sources") & (prior["position_group"] == "all")].copy()
+    rows: list[dict] = []
+    if modern.empty or prior.empty:
+        _record(
+            rows,
+            "modern_vs_karcher_missing",
+            {
+                "round_bucket": "",
+                "signed_count": 0,
+                "karcher_mlb_pct": "",
+                "modern_mlb_pct": "",
+                "delta_mlb_pct": "",
+                "karcher_3plus_pct": "",
+                "modern_3plus_pct": "",
+                "delta_3plus_pct": "",
+                "source_table": "",
+                "validation_report": "",
+                "limitation": "Comparison unavailable until the modern signed-status gate passes.",
+            },
+            meta("Modern signed-cohort vs SABR/Karcher comparison", "local model-ready outputs", "2012-2016 vs 1996-2011", "Tier 5", "Low", "missing", True, "Modern signed validation or SABR/Karcher prior output is missing."),
+        )
+        return pd.DataFrame(rows)
+    pivot = prior.pivot_table(index="round_bucket", columns="terminal_state", values="probability", aggfunc="first")
+    for _, row in modern.iterrows():
+        bucket = row["round_bucket"]
+        if bucket not in pivot.index:
+            continue
+        karcher_mlb = 1 - float(pivot.loc[bucket, "SIGNED_MILB_ONLY"])
+        karcher_3plus = float(pivot.loc[bucket, "SIGNED_MLB_3PLUS"]) + float(pivot.loc[bucket, "SIGNED_MLB_SUPERSTAR"])
+        modern_mlb = float(row["p_reached_mlb_signed"])
+        modern_3plus = float(row["p_mlb_3plus_seasons_signed"])
+        attrs = {
+            "round_bucket": bucket,
+            "signed_count": row["signed_count"],
+            "karcher_mlb_pct": karcher_mlb * 100,
+            "modern_mlb_pct": modern_mlb * 100,
+            "delta_mlb_pct": (modern_mlb - karcher_mlb) * 100,
+            "karcher_3plus_pct": karcher_3plus * 100,
+            "modern_3plus_pct": modern_3plus * 100,
+            "delta_3plus_pct": (modern_3plus - karcher_3plus) * 100,
+            "source_table": row.get("source_table", ""),
+            "validation_report": row.get("validation_report", ""),
+            "limitation": "Comparison is all-source signed players by round bucket; SABR/Karcher remains an audit prior, not the production branch source.",
+        }
+        _record(
+            rows,
+            f"modern_vs_karcher_{_round_id(bucket)}",
+            attrs,
+            meta(
+                "Modern signed-cohort validation compared with SABR/Karcher prior",
+                f"{row.get('source_table', '')} | {SABR_URL}",
+                "2012-2016 signed cohorts vs 1996-2011 SABR/Karcher cohorts",
+                "Tier 3",
+                "Medium",
+                "derived",
+                False,
+                "Percent-point comparison of production modern signed evidence against the retained SABR/Karcher prior.",
+            ),
+        )
+    return pd.DataFrame(rows)
+
+
 def drafted_to_mlb_modern_validation(project_root: Path) -> pd.DataFrame:
     rows: list[dict] = []
     summary = modern_validation_summary(project_root, allow_network=project_root.resolve() == Path.cwd().resolve())
@@ -586,7 +842,7 @@ def drafted_to_mlb_modern_validation(project_root: Path) -> pd.DataFrame:
         "Medium",
         "derived_proxy",
         True,
-        "Modern all-drafted validation. The public draft JSON does not include historical signed/unsigned status, so this should not replace signed-player SABR/Karcher probabilities without signing-status acquisition.",
+        "Modern all-drafted validation. The public draft JSON does not include historical signed/unsigned status; production signed-player probabilities come from the separate signed-conditioned validation output after its gate passes.",
     )
     if summary.empty:
         _record(
@@ -840,10 +1096,16 @@ def model_card_inputs() -> pd.DataFrame:
         ("warning", "nil", "NIL data use baseball-specific aggregate proxies, not player-level baseball contracts.", "Keep NIL optional with off, low, central, and high cases."),
         ("upgrade", "signing_bonus", "Signing bonus distribution uses actual Spotrac signed-player bonuses by pick bucket when the repo-local PDF parse is available.", "Use empirical p10/median/p90 rows and validate against signed/unsigned counts."),
         ("upgrade", "milb_duration", "MiLB duration uses Chadwick Register professional playing spans matched to modern draft cohorts when available.", "Use empirical p10/median/p90 rows; disclose that the proxy is calendar-year based and not level-by-level MiLB service time."),
+        ("upgrade", "milb_level_progression_gate", "MiLB level progression now has a source-tagged acquisition gate for TBC MiLB Stats History or MLB Stats API caches.", "Use only as a level-season proxy after validation; keep Chadwick calendar-year duration as sensitivity context."),
         ("upgrade", "mlb_salary", "MLB salary distribution uses the AP player-level salary extract when available and keeps AP summary anchors as calibration rows.", "Validate mean, median, threshold counts, and top-50 concentration against AP anchors."),
+        ("upgrade", "salary_escalation", "Future MLB salary escalation now has a lean input built from CBA/CBT growth anchors, AP current salary growth, and Lahman historical salary/payroll context.", "Use as a nominal annual escalation sensitivity for future MLB payoff amounts; do not treat revenue context as a core model driver."),
         ("upgrade", "career_length", "MLB career length uses SABR/Lahman appearance-season data from mature modern debut cohorts when available.", "Use empirical p10/median/p90 rows; disclose that appearance seasons are not exact service time."),
+        ("validation", "retrosheet_role_validation", "Retrosheet biofile/allplayers data can validate MLB-side career games and role splits for mature modern draft cohorts.", "Use as validation/enrichment for pitcher, catcher, infield, outfield, DH/pinch role, and two-way evidence; do not treat it as draft signing, MiLB, service-time, salary, or NIL evidence."),
         ("upgrade", "superstar_tail", "Superstar payoff uses Spotrac top-100 MLB career earnings when available, with Baseball-Reference as a cross-check.", "Use empirical top-tail p10/median/p90 rows; disclose that the table is top-100 only."),
-        ("validation", "modern_draft_outcomes", "Modern 2012-2018 draft identity records are matched to SABR/Lahman MLB appearances for all-drafted outcome validation.", "Use as validation/sensitivity only until historical signed/unsigned status is acquired."),
+        ("validation", "modern_draft_outcomes", "Modern 2012-2018 draft identity records are matched to SABR/Lahman MLB appearances for all-drafted outcome validation.", "Use as audit/sensitivity context; production signed-player outcomes come from the signed-conditioned modern validation table after the signed-status gate passes."),
+        ("validation", "historical_signed_status_gate", "Historical/current 2012-2025 signed/unsigned status now has a public-first acquisition table, modern signing-rate table, and signed-conditioned validation table.", "Use modern signed-cohort all-source outcomes and 2021-2025 signing rates as production inputs after coverage and branch-sum gates pass; retain SABR/Karcher as prior/sensitivity output."),
+        ("validation", "nil_actuals_gate", "Player-level NIL actuals are allowed only from licensed, FOIA-released, or explicitly public de-identified records.", "Keep public aggregate NIL as optional sensitivity proxy unless a valid actual-contract source is acquired."),
+        ("validation", "draft_2025_bio_status_gate", "2025 draftee bio/current-status fields can be enriched from TBC or MLB Stats API sources.", "Treat every 2025 career-status field as current status only; keep too_recent_for_outcome_tracking for terminal outcomes."),
         ("blocker", "historical_bonus_data", "The 2025 signing-bonus distribution is populated from Spotrac, but historical multi-year bonus distributions are not acquired.", "Use 2025 actual-bonus rows for the current model and disclose that year-to-year draft bonus variation is not modeled."),
         ("stop_go", "minimum_submission", "Proceed only when every branch has a numeric probability and weak inputs are flagged.", "Validation enforces branch sums and metadata."),
     ]
@@ -860,19 +1122,32 @@ def build_all(project_root: Path | None = None, output_dir: Path | None = None) 
     values = anchor_values(anchors)
     output_dir = output_dir or project_root / "outputs" / "model_ready"
     output_dir.mkdir(parents=True, exist_ok=True)
+    draft_2025 = draft_pick_level_2025(project_root)
+    historical_signing = historical_draft_signing_status(project_root, allow_network=project_root.resolve() == Path.cwd().resolve())
     datasets = {
-        "draft_pick_level_2025.csv": draft_pick_level_2025(project_root),
+        "draft_pick_level_2025.csv": draft_2025,
         "transition_probabilities.csv": transition_probabilities(values),
         "draft_source_distribution.csv": draft_source_distribution(values),
         "signing_probability_by_source_round.csv": signing_probability_by_source_round(project_root),
+        "signing_probability_sabr_karcher_prior.csv": signing_probability_sabr_karcher_prior(project_root),
         "signing_bonus_distribution.csv": signing_bonus_distribution(project_root),
         "drafted_to_mlb_probability.csv": drafted_to_mlb_probability(project_root),
+        "drafted_to_mlb_probability_sabr_karcher_prior.csv": drafted_to_mlb_probability_sabr_karcher_prior(project_root),
+        "drafted_to_mlb_probability_modern_vs_karcher.csv": drafted_to_mlb_probability_modern_vs_karcher(project_root),
         "drafted_to_mlb_modern_validation.csv": drafted_to_mlb_modern_validation(project_root),
+        "historical_draft_signing_status_2012_2025.csv": historical_signing,
+        "signing_probability_modern_by_source_round.csv": signing_probability_modern_by_source_round(project_root, historical_signing),
+        "drafted_to_mlb_signed_modern_validation.csv": drafted_to_mlb_signed_modern_validation(project_root, historical_signing),
+        "retrosheet_mlb_career_role_validation_2012_2016.csv": retrosheet_mlb_career_role_validation(project_root, allow_network=False),
         "milb_payoff_inputs.csv": milb_payoff_inputs(project_root),
+        "milb_level_progression_2012_2016.csv": milb_level_progression(project_root, allow_network=project_root.resolve() == Path.cwd().resolve()),
         "mlb_salary_distribution_inputs.csv": mlb_salary_distribution_inputs(project_root),
+        "salary_escalation_inputs.csv": salary_escalation_inputs(project_root),
         "career_length_distribution.csv": career_length_distribution(project_root),
         "superstar_tail_inputs.csv": superstar_tail_inputs(project_root),
         "nil_scenario_inputs.csv": nil_scenario_inputs_from_anchors(project_root),
+        "nil_baseball_player_level_research_register.csv": nil_baseball_player_level_research_register(project_root),
+        "draft_pick_bio_status_2025.csv": residual_draft_pick_bio_status_2025(project_root, draft_2025),
     }
     datasets["data_quality_register.csv"] = static_register(datasets)
     datasets["model_card_inputs.csv"] = model_card_inputs()
@@ -888,11 +1163,55 @@ def main() -> None:
     parser.add_argument("--build-all", action="store_true", help="Build and validate all model-ready outputs.")
     parser.add_argument("--validate", action="store_true", help="Validate existing outputs without rebuilding.")
     parser.add_argument("--import-spotrac-pdf", type=Path, help="Copy a Spotrac draft PDF into the repo and parse manual upgrade CSVs.")
+    parser.add_argument("--acquire-draft-signing-status", action="store_true", help="Acquire public 2012-2025 draft signed-status cache.")
+    parser.add_argument("--source", choices=["all", "bref"], default="all", help="Public source path for draft signed-status acquisition.")
+    parser.add_argument("--start-year", type=int, default=2012, help="First draft year for signed-status acquisition.")
+    parser.add_argument("--end-year", type=int, default=2025, help="Last draft year for signed-status acquisition.")
+    parser.add_argument("--max-pages", type=int, help="Optional page cap for paced acquisition smoke runs.")
+    parser.add_argument("--force", action="store_true", help="Ignore cached source artifacts and refetch.")
+    parser.add_argument("--acquire-bref-draft-signing", action="store_true", help="Alias for --acquire-draft-signing-status --source bref.")
+    parser.add_argument("--bref-max-round", type=int, help="Optional override maximum draft round for every requested BRef year.")
+    parser.add_argument("--bref-sleep-seconds", type=float, default=8.0, help="Delay between Baseball-Reference requests.")
+    parser.add_argument("--bref-jitter-seconds", type=float, default=2.0, help="Additional random delay between Baseball-Reference requests.")
+    parser.add_argument("--acquire-mlb-stats-api-milb", action="store_true", help="Opt-in MLB Stats API MiLB level progression cache for matched MLBAM IDs.")
+    parser.add_argument("--acquire-tbc-public-draft-signing-gaps", action="store_true", help="Fetch public TBC draft-round pages for BRef rows with unknown signed status.")
+    parser.add_argument("--mlb-stats-api-max-players", type=int, help="Optional player cap for MLB Stats API acquisition smoke runs.")
+    parser.add_argument("--mlb-stats-api-sleep-seconds", type=float, default=0.25, help="Delay between MLB Stats API requests.")
+    parser.add_argument("--acquire-retrosheet", action="store_true", help="Opt-in Retrosheet ZIP acquisition for MLB bio/role validation.")
+    parser.add_argument("--acquire-salary-escalation", action="store_true", help="Opt-in acquisition for historical salary/payroll and CBA salary escalation inputs.")
     args = parser.parse_args()
     if args.import_spotrac_pdf:
         paths = import_spotrac_pdf(args.import_spotrac_pdf, Path.cwd())
         for label, path in paths.items():
             print(f"{label}: {path}")
+    elif args.acquire_bref_draft_signing or args.acquire_draft_signing_status:
+        years = range(args.start_year, args.end_year + 1)
+        df = acquire_baseball_reference_draft_signing_status(
+            Path.cwd(),
+            years=years,
+            max_round=args.bref_max_round,
+            sleep_seconds=args.bref_sleep_seconds,
+            jitter_seconds=args.bref_jitter_seconds,
+            force=args.force,
+            max_pages=args.max_pages,
+        )
+        print(f"Cached {len(df)} Baseball-Reference draft signing rows")
+    elif args.acquire_mlb_stats_api_milb:
+        df = acquire_mlb_stats_api_milb_progression(Path.cwd(), max_players=args.mlb_stats_api_max_players, sleep_seconds=args.mlb_stats_api_sleep_seconds)
+        print(f"Cached {len(df)} MLB Stats API MiLB progression rows")
+    elif args.acquire_tbc_public_draft_signing_gaps:
+        df = acquire_tbc_public_unknown_draft_signing_status(Path.cwd(), force=args.force)
+        print(f"Cached {len(df)} TBC public draft signing gap rows")
+    elif args.acquire_retrosheet:
+        inventory = acquire_retrosheet_sources(Path.cwd(), force=args.force)
+        role = retrosheet_mlb_career_role_validation(Path.cwd(), allow_network=False)
+        print(f"Cached Retrosheet ZIP inventory rows: {len(inventory)}")
+        print(f"Built Retrosheet MLB role validation rows: {len(role)}")
+    elif args.acquire_salary_escalation:
+        outputs = acquire_salary_escalation_sources(Path.cwd(), force=args.force)
+        print(f"Cached Lahman salary rows: {len(outputs['salaries'])}")
+        print(f"Built team payroll rows: {len(outputs['payroll'])}")
+        print(f"Built salary distribution rows: {len(outputs['distribution'])}")
     elif args.build_all:
         build_all()
         print("Built and validated outputs/model_ready")

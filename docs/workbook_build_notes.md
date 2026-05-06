@@ -20,13 +20,15 @@ The script writes:
 
 Optional rendered QA previews can be produced by setting `BASEBALL_RENDER_QA=1` before running the build script. Rendering is off by default because workbook generation and structural validation should remain stable even on machines where the local rendering backend is unavailable or unstable.
 
+The workbook does not embed every acquisition row. The `Data` tab includes a manifest for every seed and model-ready CSV, embeds legacy seed tables and the smaller support tables that directly feed workbook anchors, and leaves bulky acquisition/source tables in `outputs/model_ready/` with row counts recorded in `outputs/logs/data_import_log.md`.
+
 ## Validation Command
 
 ```powershell
 node scripts/validate_baseball_workbook.mjs outputs/workbooks/pro_baseball_upside_model_skeleton.xlsx
 ```
 
-The validator checks required tabs, required named ranges, data import row counts, formula error markers, and TODO data-upgrade flags. Set `BASEBALL_RENDER_QA=1` before running validation to also render representative workbook tabs.
+The validator checks required tabs, required named ranges, seed and model-ready data import row counts, formula error markers, NIL-off baseline handling, model-ready anchor promotion, and TODO data-upgrade flags. Set `BASEBALL_RENDER_QA=1` before running validation to also render representative workbook tabs.
 
 ## Implementation Pattern
 
@@ -39,9 +41,12 @@ The builder follows the useful patterns found in earlier @RISK / PrecisionTree w
 
 ## Modeling Discipline
 
-- Source CSVs remain in `pro_baseball_upside_model_codex_package/data/`.
-- Source values, selected deterministic inputs, and selected stochastic inputs are kept separate.
+- Legacy seed/support CSVs remain in `pro_baseball_upside_model_codex_package/data/`; production acquisition outputs import from `outputs/model_ready/`.
+- Source values, raw/model-ready tables, selected deterministic inputs, and selected stochastic inputs are kept separate.
+- Bulky acquisition outputs stay external to Excel unless they directly support selected workbook anchors.
 - Constants are not buried in formulas; placeholder assumptions are visible and flagged.
+- Only validated model-ready inputs are promoted into the core model: modern signing rates, modern signed-cohort MLB outcomes, AP salary distribution, actual signing bonuses, salary escalation, career length, superstar tail, and Chadwick MiLB duration proxy.
+- NIL remains off by default in the core pathway; low/central/high NIL rows are imported for sensitivity only.
 - @RISK formulas are stored as activation text so the workbook opens cleanly without the add-in.
 - PrecisionTree is supported through the `Tree Interface` tab, not by copying Palisade internal sheets.
 
