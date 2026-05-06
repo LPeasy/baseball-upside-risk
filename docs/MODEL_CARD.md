@@ -26,6 +26,8 @@ The model is a cohort-style approximation. It mixes annual high school participa
 
 The target population is players on U.S. high school baseball teams. It is not restricted by citizenship or birthplace.
 
+The direct high-school draft numerator uses MLB Stats API draft endpoints for the modern 2021-2025 20-round window. The selected baseline is the 2025 high-school pick count divided by `HS_BASEBALL_PARTICIPANTS_2024_25 / 4`, and the 2025 Stats API total/high-school counts are cross-checked against Baseball Cube anchors. The remaining denominator upgrade is explicit: Acquire grade-level/senior baseball participant counts from NFHS or state associations.
+
 The Spotrac PDF import now supplies 615 unique pick identity rows, 615 slot values, 576 signed rows with signing bonuses, and 39 unsigned rows. The source artifact is stored repo-locally and paired with the canonical Spotrac URL in provenance fields.
 
 The public 2025 draft JSON is retained as a fallback identity source, but it is identity-only and has documented reconciliation issues. Birth dates, hometowns, and mature 2025 career status remain weak or missing. These rows are marked with `needs_upgrade=True` where an empirical upgrade is still needed.
@@ -58,4 +60,4 @@ Not final enough for a strong empirical model: historical/current signed status 
 
 ## Validation checks
 
-The build validates required columns, metadata fields, probability bounds, branch sums, monetary reference years, NCAA anchors, Baseball Cube anchors, terminal payoff inputs, and the NIL-off scenario.
+The build validates required columns, metadata fields, probability bounds, branch sums, monetary reference years, NCAA anchors, Baseball Cube anchors, MLB Stats API direct-HS numerator cross-checks, terminal payoff inputs, and the NIL-off scenario.

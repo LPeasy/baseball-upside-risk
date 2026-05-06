@@ -22,6 +22,7 @@ All model-ready CSV files live in `outputs/model_ready/`. Every row carries the 
 | --- | --- | --- |
 | draft_pick_level_2025.csv | draft_year, round, overall_pick, player_name, draft_team, source_type, school_or_team, position | 2025 draft pick table normalized to the target pick-level schema. Uses Spotrac parsed PDF data when available, with the public JSON as fallback. Bio and mature career outcome fields stay blank until sourced. |
 | transition_probabilities.csv | node_id, branch_id, probability | PrecisionTree branch probabilities. Branches sum to 1.000 by node. |
+| direct_hs_draft_rate_inputs.csv | draft_year, total_picks, hs_picks, hs_participants_total, cohort_denominator, direct_hs_draft_rate, baseline_year_flag | Direct high-school draft numerator support table from MLB Stats API draft data for 2021-2025, using the NFHS high-school participant denominator proxy. The 2025 row is the selected baseline and is cross-checked against Baseball Cube anchors. |
 | draft_source_distribution.csv | draft_year, source_type, player_count, probability | 2025 draft source mix from Baseball Cube anchors. |
 | signing_probability_by_source_round.csv | source_type, position_group, round_bucket, p_signed, p_unsigned | Production all-source signing probabilities by round bucket from modern public signed/unsigned status, preferring 2021-2025 current 20-round signing calibration when available. |
 | signing_probability_sabr_karcher_prior.csv | source_type, position_group, round_bucket, p_signed, p_unsigned | Retained SABR/Karcher signing-rate prior and source/position sensitivity rows. Not mixed into production signing rows. |
@@ -106,6 +107,8 @@ Additional row-level provenance fields:
 | data/raw/manual_extracts/retrosheet_allplayers.csv | Normalized Retrosheet `allplayers.csv` used for MLB team-season role and game-count aggregation. |
 | data/raw/manual_extracts/retrosheet_mlb_career_role_validation_2012_2016.csv | Player-level Retrosheet MLB-side validation table for the 2012-2016 rounds 1-20 model cohort. |
 | data/raw/manual_extracts/retrosheet_mlb_career_role_validation_validity_report.csv | Retrosheet schema, coverage, cross-source reconciliation, attribution, and robots-compliance checks. |
+| data/raw/source_artifacts/mlb_stats_api_draft/mlb_stats_api_draft_YYYY.json | Raw opt-in MLB Stats API draft endpoint cache for 2021-2025 direct high-school numerator support. |
+| data/raw/manual_extracts/mlb_stats_api_draft_source_2021_2025.csv | Normalized MLB Stats API draft pick source table with `school.schoolClass` high-school classification flags. |
 | data/raw/source_artifacts/chadwick_register_people/people-*.csv | Repo-local Chadwick Register people files used for professional playing spans. |
 | data/raw/manual_extracts/chadwick_register_milb_duration_2012_2016.csv | Modern draft cohort matched to Chadwick Register pro/MLB playing-year spans for MiLB duration proxy. |
 | data/raw/manual_extracts/chadwick_register_milb_duration_validity_report.csv | Validity report for match coverage, ambiguity, sample size, right-censoring, and duration sanity checks. |

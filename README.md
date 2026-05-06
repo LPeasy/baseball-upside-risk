@@ -22,7 +22,7 @@ The current package models gross baseball-related payoff only. It excludes taxes
 - Reproducible build command: `python -m baseball_upside.acquire --build-all`
 - Validation command: `python -m baseball_upside.validate`
 - Test suite: `python -m pytest -q`
-- Latest verified test status: `48 passed`
+- Latest verified test status: `51 passed`
 - Repo-local source artifacts and generated outputs are included for reproducibility.
 - Workbook-ready model inputs are in [`outputs/model_ready/`](outputs/model_ready/).
 - Workbook skeleton is in [`outputs/workbooks/pro_baseball_upside_model_skeleton.xlsx`](outputs/workbooks/pro_baseball_upside_model_skeleton.xlsx).
@@ -53,6 +53,7 @@ python -m pytest -q
 | Output | Purpose |
 | --- | --- |
 | [`transition_probabilities.csv`](outputs/model_ready/transition_probabilities.csv) | PrecisionTree branch probabilities. |
+| [`direct_hs_draft_rate_inputs.csv`](outputs/model_ready/direct_hs_draft_rate_inputs.csv) | 2021-2025 MLB Stats API direct high-school draft numerator rates using the NFHS participant denominator proxy. |
 | [`draft_pick_level_2025.csv`](outputs/model_ready/draft_pick_level_2025.csv) | 615-pick 2025 draft table with pick-level signing status, slot values, and bonuses where signed. |
 | [`signing_bonus_distribution.csv`](outputs/model_ready/signing_bonus_distribution.csv) | Actual 2025 signing-bonus distributions by pick bucket. |
 | [`signing_probability_by_source_round.csv`](outputs/model_ready/signing_probability_by_source_round.csv) | Production all-source signing rates from modern public signed/unsigned status, using 2021-2025 current 20-round calibration where available. |
@@ -81,7 +82,8 @@ python -m pytest -q
 | Source | Model use |
 | --- | --- |
 | NCAA probability table and NFHS participation data | High school denominator, NCAA participation, NCAA-to-draft anchors. |
-| Baseball Cube 2025 draft summary | Draft source mix and aggregate signed/unsigned counts. |
+| MLB Stats API draft endpoint | Primary public direct high-school draft numerator for the modern 2021-2025 20-round window. |
+| Baseball Cube 2025 draft summary | Cross-check for 2025 MLB Stats API total and high-school pick counts; draft source mix and aggregate signed/unsigned counts. |
 | The Baseball Cube licensed extracts | Preferred source path for historical draft signing status, 2025 draftee bio/status fields, and level-by-level MiLB progression when acquired. |
 | Spotrac 2025 MLB Draft Tracker PDF | Pick-level 2025 draft identity, slot values, signed/unsigned status, and signing bonuses. |
 | SABR/Karcher drafted-to-MLB study | Retained historical prior/sensitivity source for signed-player MLB appearance and 3-plus-season probabilities by round/source/position. |
@@ -110,6 +112,7 @@ The package favors deterministic, auditable tables over opaque formulas or aggre
 - MLB career length uses SABR/Lahman appearance-season data for mature 1985-2005 debut cohorts.
 - Production all-source drafted-to-MLB terminal probabilities use signed-conditioned modern 2012-2016 cohorts after the public signed-status gates pass; SABR/Karcher is preserved in separate prior/sensitivity outputs.
 - Production all-source signing rates use modern public 2021-2025 current 20-round signing calibration where available.
+- The direct high-school draft probability uses the 2025 MLB Stats API high-school numerator, cross-checked to Baseball Cube, and uses 2021-2025 MLB Stats API rates for stochastic support.
 - Retrosheet validates MLB career games and role splits for modern draftees, but it is not used as draft signing, MiLB service-time, salary, or NIL evidence.
 - MiLB duration uses Chadwick Register professional calendar spans as a proxy, not exact level-by-level service time.
 - NIL is optional and can be turned off without breaking the core baseball pathway.
@@ -120,6 +123,7 @@ The default build does not silently run large public scrapes. It normalizes alre
 
 ```bash
 python -m baseball_upside.acquire --acquire-draft-signing-status --source bref --start-year 2012 --end-year 2025 --bref-sleep-seconds 8 --bref-jitter-seconds 2
+python -m baseball_upside.acquire --acquire-mlb-stats-api-draft-window
 python -m baseball_upside.acquire --acquire-mlb-stats-api-milb --mlb-stats-api-max-players 25
 python -m baseball_upside.acquire --acquire-retrosheet
 python -m baseball_upside.acquire --acquire-salary-escalation
@@ -143,6 +147,7 @@ The model uses five quality tiers:
 Important caveats:
 
 - The model is a cohort-style approximation. It mixes annual high school participation counts, annual draft counts, and long-run career payoff outcomes.
+- Direct high-school draft numerator evidence is improved with MLB Stats API 2021-2025 draft data, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations.
 - NCAA rates are useful approximations, not exact longitudinal cohort tracking.
 - The all-drafted modern outcome table remains audit/sensitivity context. Production all-source outcome rows now come from signed-conditioned modern evidence after the signed-status gate passes; source/position-specific SABR/Karcher detail remains sensitivity-only.
 - MiLB duration is a professional calendar-year proxy. The new level-progression output is present but blocked until a TBC or MLB Stats API level source is acquired; it will still be a level-season proxy, not exact payroll days.

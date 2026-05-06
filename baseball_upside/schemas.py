@@ -27,6 +27,7 @@ INPUT_TYPES = {
 EXPECTED_OUTPUTS = [
     "draft_pick_level_2025.csv",
     "transition_probabilities.csv",
+    "direct_hs_draft_rate_inputs.csv",
     "draft_source_distribution.csv",
     "signing_probability_by_source_round.csv",
     "signing_probability_sabr_karcher_prior.csv",
@@ -59,6 +60,18 @@ OUTPUT_SCHEMAS = {
         "branch_label",
         "probability",
         "value_formula",
+    ],
+    "direct_hs_draft_rate_inputs.csv": [
+        "draft_year",
+        "total_picks",
+        "hs_picks",
+        "hs_sr_picks",
+        "hs_jr_picks",
+        "hs_participants_total",
+        "cohort_denominator",
+        "direct_hs_draft_rate",
+        "baseline_year_flag",
+        "source_table",
     ],
     "draft_pick_level_2025.csv": [
         "draft_year",
@@ -446,6 +459,7 @@ TERMINAL_STATES = {
 
 PROBABILITY_COLUMNS = {
     "transition_probabilities.csv": ["probability"],
+    "direct_hs_draft_rate_inputs.csv": ["direct_hs_draft_rate"],
     "draft_source_distribution.csv": ["probability"],
     "signing_probability_by_source_round.csv": ["p_signed", "p_unsigned"],
     "signing_probability_sabr_karcher_prior.csv": ["p_signed", "p_unsigned"],

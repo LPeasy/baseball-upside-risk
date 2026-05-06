@@ -12,7 +12,21 @@ Used through the NCAA/NFHS high school baseball participant anchor. The target p
 
 ## Baseball Cube 2025 MLB Draft summary
 
-Used for 615 total picks, 123 high school players, 491 college players, 576 signed players, and 39 unsigned players. Detailed pick-level exports, slot values, and bonus fields may be unavailable or premium-locked, so pick-level rows are not fabricated.
+Used for 615 total picks, 123 high school players, 491 college players, 576 signed players, and 39 unsigned players. After the MLB Stats API direct-HS upgrade, the 615 total picks and 123 high-school players remain the 2025 cross-check anchors for the Stats API numerator. Detailed pick-level exports, slot values, and bonus fields may be unavailable or premium-locked, so pick-level rows are not fabricated.
+
+## MLB Stats API draft window for direct-HS numerator
+
+The opt-in command
+
+```bash
+python -m baseball_upside.acquire --acquire-mlb-stats-api-draft-window
+```
+
+fetches exactly `https://statsapi.mlb.com/api/v1/draft/{year}` for each year from 2021 through 2025, writes raw JSON under `data/raw/source_artifacts/mlb_stats_api_draft/`, and normalizes the pick rows to `data/raw/manual_extracts/mlb_stats_api_draft_source_2021_2025.csv`.
+
+The normalizer treats `school.schoolClass` values beginning with `HS` as high-school picks and separately counts `HS SR` and `HS JR`. The model-ready table `outputs/model_ready/direct_hs_draft_rate_inputs.csv` keeps one row per draft year. The selected baseline remains 2025: `hs_picks / (HS_BASEBALL_PARTICIPANTS_2024_25 / 4)`. Low/mode/high stochastic support in the workbook comes from the 2021-2025 minimum, median, and maximum direct-HS rates.
+
+NFHS remains the denominator source through the NCAA/NFHS high-school participant anchor. The remaining upgrade is explicit: Acquire grade-level/senior baseball participant counts from NFHS or state associations.
 
 ## Spotrac 2025 MLB Draft Tracker PDF
 

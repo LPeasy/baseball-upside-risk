@@ -7,7 +7,7 @@ The current package is a seed model package upgraded with a repo-local Spotrac P
 - High school denominator
 - HS to NCAA participation rate
 - NCAA to drafted rate
-- Direct high-school draft proxy
+- Direct high-school draft proxy numerator from MLB Stats API 2021-2025, with 2025 selected baseline and Baseball Cube cross-check
 - Drafted to signed modern public calibration
 - 2025 pick-level signed/unsigned status
 - 2025 pick-level slot values and actual signing bonuses where signed
@@ -29,6 +29,7 @@ The current package is a seed model package upgraded with a repo-local Spotrac P
 
 | Gap | Why it matters | Workbook treatment |
 |---|---|---|
+| Direct high-school draft denominator refinement | The numerator now uses MLB Stats API draft data, but the denominator still uses total NFHS participants divided by four instead of actual senior/grade-level baseball participant counts. | `direct_hs_draft_rate_inputs.csv` keeps the 2021-2025 support table and selected 2025 rate, while transition rows remain `needs_upgrade=True`. Acquire grade-level/senior baseball participant counts from NFHS or state associations. |
 | Player bio for 2025 draftees | Birth date and hometown are not in the Spotrac PDF parse. | `draft_pick_bio_status_2025.csv` exists and can ingest TBC/MLB Stats API/manual extracts; current repo rows remain blank with source-file blockers. |
 | Mature career status for 2025 draftees | The draft class is too recent for stable highest-level and MLB-appearance tracking. | Current status can be filled when sourced, but `too_recent_for_outcome_tracking` remains true and terminal-outcome modeling ignores 2025 status. |
 | Historical/current signed/unsigned status for 2012-2025 draft cohorts | Needed for modern signed-player outcomes and current signing-rate calibration. | Resolved from public sources: Baseball-Reference cached 425 year/round pages and public TBC draft-round pages resolved nine BRef unknowns. `historical_draft_signing_status_2012_2025.csv`, `signing_probability_modern_by_source_round.csv`, and `drafted_to_mlb_signed_modern_validation.csv` pass coverage and branch-sum gates; production all-source probability files now use these modern rows. |

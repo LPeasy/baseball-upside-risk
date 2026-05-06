@@ -37,6 +37,12 @@ from .validate import validate_outputs
 from .spotrac_pdf import PICKS_CSV, SPOTRAC_CANONICAL_URL, SPOTRAC_SOURCE_LOCAL_FILE, SPOTRAC_SOURCE_NAME, import_spotrac_pdf
 from .career_lengths import CAREER_LENGTH_PLAYER_FILE, SABR_LAHMAN_URL, career_length_parameters
 from .career_earnings import CAREER_EARNINGS_VALIDITY_FILE, SPOTRAC_CAREER_EARNINGS_FILE, SPOTRAC_CAREER_EARNINGS_URL, top_tail_summary
+from .direct_hs_draft import (
+    DIRECT_HS_DRAFT_BASELINE_YEAR,
+    DIRECT_HS_DRAFT_DENOMINATOR_GAP,
+    acquire_mlb_stats_api_draft_window,
+    direct_hs_draft_rate_inputs,
+)
 from .mlb_salaries import AP_SALARY_ANCHORS, acquire_player_salary_extract, calibration_passes, summarize_salary_distribution
 from .salary_escalation import acquire_salary_escalation_sources, salary_escalation_inputs
 from .modern_draft_outcomes import MODERN_DRAFT_OUTCOMES_FILE, MODERN_DRAFT_VALIDITY_FILE, modern_validation_summary
@@ -428,13 +434,49 @@ def draft_pick_level_2025(project_root: Path) -> pd.DataFrame:
     return _set_missing_reasons(df)
 
 
-def transition_probabilities(values: dict[str, float]) -> pd.DataFrame:
+def _flag_true(value: object) -> bool:
+    if pd.isna(value):
+        return False
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes"}
+
+
+def _selected_direct_hs_rate_row(values: dict[str, float], direct_hs_rates: pd.DataFrame | None) -> tuple[float, dict, str]:
+    if direct_hs_rates is not None and not direct_hs_rates.empty:
+        baseline = direct_hs_rates[direct_hs_rates["baseline_year_flag"].map(_flag_true)]
+        if baseline.empty and "draft_year" in direct_hs_rates.columns:
+            baseline = direct_hs_rates[pd.to_numeric(direct_hs_rates["draft_year"], errors="coerce") == DIRECT_HS_DRAFT_BASELINE_YEAR]
+        if not baseline.empty:
+            row = baseline.iloc[0]
+            source_meta = {col: row[col] for col in ["source_name", "source_url_or_file", "source_year", "quality_tier", "confidence_label", "input_type", "needs_upgrade", "limitation_note"]}
+            rate = float(row["direct_hs_draft_rate"])
+            if "MLB Stats API" in str(source_meta["source_name"]):
+                formula_text = "MLB_STATS_API_HS_DRAFTEES_2025 / (HS_BASEBALL_PARTICIPANTS_2024_25 / 4)"
+            else:
+                formula_text = "TBC_HIGH_SCHOOL_PLAYERS_2025 / (HS_BASEBALL_PARTICIPANTS_2024_25 / 4)"
+            return rate, source_meta, formula_text
+
+    rate = values["TBC_HIGH_SCHOOL_PLAYERS_2025"] / (values["HS_BASEBALL_PARTICIPANTS_2024_25"] / 4)
+    source_meta = meta(
+        "The Baseball Cube 2025 MLB Draft summary and NCAA/NFHS high school baseball participant denominator",
+        f"{TBC_URL} | {NCAA_URL}",
+        "2025; denominator 2024-25",
+        "Tier 3",
+        "Medium",
+        "derived_proxy",
+        True,
+        f"MLB Stats API draft-window cache is missing; fallback uses Baseball Cube numerator. {DIRECT_HS_DRAFT_DENOMINATOR_GAP}",
+    )
+    return rate, source_meta, "TBC_HIGH_SCHOOL_PLAYERS_2025 / (HS_BASEBALL_PARTICIPANTS_2024_25 / 4)"
+
+
+def transition_probabilities(values: dict[str, float], direct_hs_rates: pd.DataFrame | None = None) -> pd.DataFrame:
     rows: list[dict] = []
-    hs_direct = values["TBC_HIGH_SCHOOL_PLAYERS_2025"] / (values["HS_BASEBALL_PARTICIPANTS_2024_25"] / 4)
+    hs_direct, m_direct, hs_direct_formula = _selected_direct_hs_rate_row(values, direct_hs_rates)
     hs_ncaa = values["HS_TO_NCAA_BASEBALL_RATE"]
     ncaa_draft = values["NCAA_TO_MAJOR_PRO_DRAFT_RATE"]
     signed = values["TBC_SIGNED_2025"] / values["TBC_TOTAL_PICKS_2025"]
-    m_direct = meta("Derived from NCAA/NFHS denominator and Baseball Cube HS draftees", TBC_URL, "2025", "Tier 3", "Medium", "derived_proxy", True, "Cohort-style approximation using annual HS participant stock divided by four.")
     m_ncaa = meta("NCAA probability table", NCAA_URL, "2024-25", "Tier 1", "High", "empirical", False, "NCAA warns this is an approximation, not exact cohort tracking.")
     m_ncaa_draft = meta("NCAA probability table", NCAA_URL, "2025", "Tier 1", "High", "empirical", False, "NCAA warns this is an approximation, not exact cohort tracking.")
     m_tbc = meta("The Baseball Cube 2025 MLB Draft summary", TBC_URL, "2025", "Tier 2", "Medium-high", "derived", False, "Overall signing rate; source/round rates should replace this when available.")
@@ -448,7 +490,8 @@ def transition_probabilities(values: dict[str, float]) -> pd.DataFrame:
             row_meta = dict(source_meta)
             if branch_id == "no":
                 row_meta["input_type"] = "complement"
-            _record(rows, f"{node}_{branch_id}", {"node_id": node, "branch_id": branch_id, "branch_label": label, "probability": probability, "value_formula": ""}, row_meta)
+            formula_text = hs_direct_formula if node == "direct_hs_draft" and branch_id == "yes" else ""
+            _record(rows, f"{node}_{branch_id}", {"node_id": node, "branch_id": branch_id, "branch_label": label, "probability": probability, "value_formula": formula_text}, row_meta)
     return pd.DataFrame(rows)
 
 
@@ -1124,9 +1167,11 @@ def build_all(project_root: Path | None = None, output_dir: Path | None = None) 
     output_dir.mkdir(parents=True, exist_ok=True)
     draft_2025 = draft_pick_level_2025(project_root)
     historical_signing = historical_draft_signing_status(project_root, allow_network=project_root.resolve() == Path.cwd().resolve())
+    direct_hs_rates = direct_hs_draft_rate_inputs(project_root, values)
     datasets = {
         "draft_pick_level_2025.csv": draft_2025,
-        "transition_probabilities.csv": transition_probabilities(values),
+        "transition_probabilities.csv": transition_probabilities(values, direct_hs_rates),
+        "direct_hs_draft_rate_inputs.csv": direct_hs_rates,
         "draft_source_distribution.csv": draft_source_distribution(values),
         "signing_probability_by_source_round.csv": signing_probability_by_source_round(project_root),
         "signing_probability_sabr_karcher_prior.csv": signing_probability_sabr_karcher_prior(project_root),
@@ -1174,6 +1219,9 @@ def main() -> None:
     parser.add_argument("--bref-sleep-seconds", type=float, default=8.0, help="Delay between Baseball-Reference requests.")
     parser.add_argument("--bref-jitter-seconds", type=float, default=2.0, help="Additional random delay between Baseball-Reference requests.")
     parser.add_argument("--acquire-mlb-stats-api-milb", action="store_true", help="Opt-in MLB Stats API MiLB level progression cache for matched MLBAM IDs.")
+    parser.add_argument("--acquire-mlb-stats-api-draft-window", action="store_true", help="Opt-in MLB Stats API draft cache for the modern direct-HS numerator window.")
+    parser.add_argument("--mlb-stats-api-draft-start-year", type=int, default=2021, help="First year for MLB Stats API draft-window acquisition.")
+    parser.add_argument("--mlb-stats-api-draft-end-year", type=int, default=2025, help="Last year for MLB Stats API draft-window acquisition.")
     parser.add_argument("--acquire-tbc-public-draft-signing-gaps", action="store_true", help="Fetch public TBC draft-round pages for BRef rows with unknown signed status.")
     parser.add_argument("--mlb-stats-api-max-players", type=int, help="Optional player cap for MLB Stats API acquisition smoke runs.")
     parser.add_argument("--mlb-stats-api-sleep-seconds", type=float, default=0.25, help="Delay between MLB Stats API requests.")
@@ -1199,6 +1247,10 @@ def main() -> None:
     elif args.acquire_mlb_stats_api_milb:
         df = acquire_mlb_stats_api_milb_progression(Path.cwd(), max_players=args.mlb_stats_api_max_players, sleep_seconds=args.mlb_stats_api_sleep_seconds)
         print(f"Cached {len(df)} MLB Stats API MiLB progression rows")
+    elif args.acquire_mlb_stats_api_draft_window:
+        years = range(args.mlb_stats_api_draft_start_year, args.mlb_stats_api_draft_end_year + 1)
+        df = acquire_mlb_stats_api_draft_window(Path.cwd(), years=years, force=args.force, sleep_seconds=args.mlb_stats_api_sleep_seconds)
+        print(f"Cached {len(df)} MLB Stats API draft rows")
     elif args.acquire_tbc_public_draft_signing_gaps:
         df = acquire_tbc_public_unknown_draft_signing_status(Path.cwd(), force=args.force)
         print(f"Cached {len(df)} TBC public draft signing gap rows")

@@ -20,6 +20,7 @@ from .sources import anchor_values, load_anchors
 from .sources import MANUAL_UPGRADE_TEMPLATES, ensure_manual_upgrade_templates
 from .career_lengths import CAREER_LENGTH_PLAYER_FILE, CAREER_LENGTH_VALIDITY_FILE
 from .career_earnings import BREF_CAREER_SALARY_FILE, CAREER_EARNINGS_VALIDITY_FILE, SPOTRAC_CAREER_EARNINGS_FILE, validate_top100
+from .direct_hs_draft import DIRECT_HS_DRAFT_BASELINE_YEAR, DIRECT_HS_DRAFT_DENOMINATOR_GAP, MLB_STATS_API_DRAFT_SOURCE_FILE
 from .mlb_salaries import AP_SALARY_ANCHORS, find_player_salary_extract, validate_player_salary_extract
 from .salary_escalation import (
     CBT_THRESHOLD_BY_YEAR,
@@ -70,6 +71,10 @@ def _key_int(value: object) -> int | None:
         return int(float(str(value).strip()))
     except ValueError:
         return None
+
+
+def _truthy(series: pd.Series) -> pd.Series:
+    return series.astype(str).str.strip().str.lower().isin(["true", "1", "yes"])
 
 
 def validate_manual_sources(project_root: Path) -> None:
@@ -632,6 +637,64 @@ def _validate_draft_pick_bio_status(df: pd.DataFrame, project_root: Path) -> Non
         raise ValidationError("2025 draft bio/status raw extract is missing")
 
 
+def _validate_direct_hs_draft_rate_inputs(df: pd.DataFrame, project_root: Path) -> None:
+    values = anchor_values(load_anchors(project_root))
+    participant_total = float(values["HS_BASEBALL_PARTICIPANTS_2024_25"])
+    denominator = participant_total / 4
+    baseline = df[_truthy(df["baseline_year_flag"])]
+    if len(baseline) != 1:
+        raise ValidationError("direct_hs_draft_rate_inputs.csv must have exactly one baseline year row")
+    baseline_row = baseline.iloc[0]
+    if int(float(baseline_row["draft_year"])) != DIRECT_HS_DRAFT_BASELINE_YEAR:
+        raise ValidationError("direct_hs_draft_rate_inputs.csv baseline row must be 2025")
+    if (pd.to_numeric(df["hs_participants_total"], errors="coerce") - participant_total).abs().gt(1e-9).any():
+        raise ValidationError("direct_hs_draft_rate_inputs.csv must keep NFHS total participants as denominator source")
+    if (pd.to_numeric(df["cohort_denominator"], errors="coerce") - denominator).abs().gt(1e-9).any():
+        raise ValidationError("direct_hs_draft_rate_inputs.csv must use HS_BASEBALL_PARTICIPANTS_2024_25 / 4 as the cohort denominator")
+    if not df["limitation_note"].astype(str).str.contains(DIRECT_HS_DRAFT_DENOMINATOR_GAP, regex=False).all():
+        raise ValidationError("direct_hs_draft_rate_inputs.csv must retain the senior-count denominator upgrade note")
+
+    has_mlb_source = df["source_name"].astype(str).str.contains("MLB Stats API", regex=False).any()
+    if not has_mlb_source:
+        return
+    years = set(pd.to_numeric(df["draft_year"], errors="coerce").dropna().astype(int))
+    if years != set(range(2021, 2026)):
+        raise ValidationError(f"direct_hs_draft_rate_inputs.csv MLB Stats API rows must cover 2021-2025, got {sorted(years)}")
+    source_path = project_root / MLB_STATS_API_DRAFT_SOURCE_FILE
+    if not source_path.exists():
+        raise ValidationError("MLB Stats API direct-HS source table is missing")
+    total = int(float(baseline_row["total_picks"]))
+    hs_picks = int(float(baseline_row["hs_picks"]))
+    if total != int(values["TBC_TOTAL_PICKS_2025"]):
+        raise ValidationError(f"MLB Stats API 2025 total pick count {total} does not match Baseball Cube anchor {int(values['TBC_TOTAL_PICKS_2025'])}")
+    if hs_picks != int(values["TBC_HIGH_SCHOOL_PLAYERS_2025"]):
+        raise ValidationError(f"MLB Stats API 2025 high-school pick count {hs_picks} does not match Baseball Cube anchor {int(values['TBC_HIGH_SCHOOL_PLAYERS_2025'])}")
+
+
+def _validate_direct_hs_transition(datasets: dict[str, pd.DataFrame]) -> None:
+    direct = datasets["direct_hs_draft_rate_inputs.csv"]
+    trans = datasets["transition_probabilities.csv"]
+    baseline = direct[_truthy(direct["baseline_year_flag"])].iloc[0]
+    expected_rate = float(baseline["direct_hs_draft_rate"])
+    rows = trans[trans["node_id"] == "direct_hs_draft"]
+    if set(rows["branch_id"]) != {"yes", "no"}:
+        raise ValidationError("direct_hs_draft transition must have exactly yes/no branches")
+    yes = rows[rows["branch_id"] == "yes"].iloc[0]
+    no = rows[rows["branch_id"] == "no"].iloc[0]
+    if abs(float(yes["probability"]) - expected_rate) > 1e-12:
+        raise ValidationError("direct_hs_draft_yes probability does not match selected direct-HS rate input")
+    if abs(float(no["probability"]) - (1 - expected_rate)) > 1e-12:
+        raise ValidationError("direct_hs_draft_no probability does not complement selected direct-HS rate input")
+    if not _truthy(rows["needs_upgrade"]).all():
+        raise ValidationError("direct-HS transition rows must retain needs_upgrade=True")
+    if not rows["limitation_note"].astype(str).str.contains(DIRECT_HS_DRAFT_DENOMINATOR_GAP, regex=False).all():
+        raise ValidationError("direct-HS transition rows must retain the senior-count denominator upgrade note")
+    source_name = str(yes["source_name"])
+    if "MLB Stats API" in str(baseline["source_name"]):
+        if "MLB Stats API" not in source_name or "NFHS" not in source_name:
+            raise ValidationError("direct_hs_draft_yes source_name must name MLB Stats API and NFHS")
+
+
 def _validate_branch_sums(datasets: dict[str, pd.DataFrame]) -> None:
     trans = datasets["transition_probabilities.csv"]
     for node_id, group in trans.groupby("node_id"):
@@ -703,6 +766,8 @@ def validate_outputs(output_dir: Path, project_root: Path | None = None) -> None
         _validate_metadata(df, filename)
         _validate_probabilities(df, filename)
         _validate_money(df, filename)
+        if filename == "direct_hs_draft_rate_inputs.csv":
+            _validate_direct_hs_draft_rate_inputs(df, project_root)
         if filename == "draft_pick_level_2025.csv":
             _validate_draft_pick_blanks(df)
         if filename == "mlb_salary_distribution_inputs.csv":
@@ -740,6 +805,7 @@ def validate_outputs(output_dir: Path, project_root: Path | None = None) -> None
         datasets[filename] = df
     _validate_no_download_paths(datasets)
     _validate_branch_sums(datasets)
+    _validate_direct_hs_transition(datasets)
 
     payoff = datasets["milb_payoff_inputs.csv"]
     duration_states = set(payoff.loc[payoff["input_kind"] == "duration_by_terminal_state", "terminal_state"])

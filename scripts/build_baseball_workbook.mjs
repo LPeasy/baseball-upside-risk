@@ -50,6 +50,7 @@ const seedCsvFiles = [
 
 const modelReadyCsvFiles = [
   "transition_probabilities.csv",
+  "direct_hs_draft_rate_inputs.csv",
   "draft_pick_level_2025.csv",
   "draft_source_distribution.csv",
   "signing_probability_by_source_round.csv",
@@ -78,6 +79,7 @@ const modelReadyCsvFiles = [
 
 const embeddedModelReadyCsvFiles = new Set([
   "transition_probabilities.csv",
+  "direct_hs_draft_rate_inputs.csv",
   "signing_bonus_distribution.csv",
   "drafted_to_mlb_probability.csv",
   "milb_payoff_inputs.csv",
@@ -165,6 +167,7 @@ const namedRangeRecords = [];
 const formulaAuditRecords = [];
 const dataImportRecords = [];
 const unresolvedDataGaps = [
+  ["Direct high-school draft denominator", "MLB Stats API supplies the 2021-2025 draft numerator, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations.", "TODO_DATA_UPGRADE"],
   ["MiLB level progression", "Current Chadwick proxy gives level-season signals and pro-span duration, but not exact service time or validated full level progression.", "TODO_DATA_UPGRADE"],
   ["Pitcher / position-player splits", "Retrosheet role validation is imported for review, but production probabilities and career-length assumptions remain all-player.", "TODO_DATA_UPGRADE"],
   ["Player-level baseball NIL actuals", "NIL remains a sensitivity-only input because public player-level baseball amounts are incomplete.", "TODO_DATA_UPGRADE"],
@@ -223,7 +226,7 @@ function buildNarrative() {
   table(sheet, "A9:H17", [
     ["Included", "Excluded from MVP", "Model framing", "Primary limitation"],
     ["NCAA baseball pathway", "Travel-ball, equipment, training, taxes, agent fees, opportunity costs", "PrecisionTree event tree for mutually exclusive pathways", "NCAA transition rates are approximations, not cohort tracking"],
-    ["Direct high-school-to-pro pathway", "Scholarship value and foreign/independent league pathways", "@RISK stochastic inputs for uncertainty and payoff skew", "Direct high school draft rate uses annual draft counts and senior-cohort approximation"],
+    ["Direct high-school-to-pro pathway", "Scholarship value and foreign/independent league pathways", "@RISK stochastic inputs for uncertainty and payoff skew", "Direct high school draft rate uses MLB Stats API numerator and NFHS senior-cohort approximation"],
     ["Draft signing bonus", "International amateur free-agent pathway", "Gross baseball earnings, not welfare or net lifetime utility", "NIL evidence is weak and all-sport"],
     ["Minor league and MLB salary", "Non-NCAA path in baseline except scenario notes", "Expected value plus distributional outputs", "MiLB level progression and pitcher/position splits remain upgrade-gated"],
     ["Superstar/top-tail MLB payoff", "", "Rare-event tail outcomes should remain visible", "Top-100 tail is imported; lower-tail career earnings remain incomplete"],
@@ -239,7 +242,7 @@ function buildPoocs() {
     ["Category", "Item", "Workbook treatment", "Notes"],
     ["Pathway", "High school only / exits pathway", "Terminal state with zero baseball payoff", "Majority path"],
     ["Pathway", "NCAA baseball pathway", "Eligible for optional NIL and NCAA draft path", "NIL stays scenario/weak proxy"],
-    ["Pathway", "Direct high-school-to-draft pathway", "Modeled before NCAA to avoid double counting", "Uses current draft-source proxy"],
+    ["Pathway", "Direct high-school-to-draft pathway", "Modeled before NCAA to avoid double counting", "Uses MLB Stats API numerator with NFHS denominator proxy"],
     ["Pathway", "Drafted but unsigned", "Terminal state with no signing bonus", "NIL may apply only on NCAA path"],
     ["Pathway", "Signed pro / MiLB only", "Pro terminal outcome", "Uses MiLB salary proxy pending career-duration data"],
     ["Pathway", "Signed pro / reaches MLB briefly", "Pro terminal outcome", "Uses MLB minimum salary and cup career-length proxy"],
@@ -259,7 +262,7 @@ function buildTechnicalDocumentation() {
     ["Topic", "Workbook implementation", "Formula / logic", "Audit rule"],
     ["Payoff", "Terminal path audit", "Total payoff = NIL + signing bonus + MiLB earnings + MLB earnings", "Terminal payoff must be non-negative"],
     ["Branch order", "Model and Tree Interface", "Direct draft first, then NCAA, then NIL, NCAA draft, signing, pro outcome", "Path probabilities must sum to 1"],
-    ["Direct draft", "Named range P_DIRECT_HS_DRAFT", "123 high school picks / estimated HS senior cohort", "Keep source value separate from selected input"],
+    ["Direct draft", "Named range P_DIRECT_HS_DRAFT", "2025 MLB Stats API HS picks / estimated NFHS senior cohort; stochastic support from 2021-2025 rates", "Keep source value separate from selected input"],
     ["NCAA path", "Named range P_HS_TO_NCAA", "NCAA 8.8% approximation", "Do not treat as longitudinal certainty"],
     ["NCAA draft", "Named range P_NCAA_TO_DRAFT", "NCAA 4.9% draft-eligible approximation", "Bound within [0,1]"],
     ["Draft signing", "Named range P_DRAFTED_SIGNED", "Modern public signed-status acquisition", "Round/source detail remains imported as source table"],
@@ -514,7 +517,7 @@ function buildModel() {
   section(sheet, "A6:F6", "Selected event inputs");
   table(sheet, "A8:F14", [
     ["Parameter", "Selected value", "Named range", "Role", "Data flag", "Notes"],
-    ["Direct HS draft", formula("P_DIRECT_HS_DRAFT"), "P_DIRECT_HS_DRAFT", "Direct high-school-to-pro branch", "TODO_DATA_UPGRADE", "Annual draft-source proxy; keep explicit until longitudinal source exists."],
+    ["Direct HS draft", formula("P_DIRECT_HS_DRAFT"), "P_DIRECT_HS_DRAFT", "Direct high-school-to-pro branch", "TODO_DATA_UPGRADE", "2025 MLB Stats API numerator / NFHS senior-cohort proxy; keep denominator upgrade explicit."],
     ["HS to NCAA", formula("P_HS_TO_NCAA"), "P_HS_TO_NCAA", "College branch after no direct draft", "READY_BASELINE", "NCAA participation approximation from model-ready transitions."],
     ["NCAA to draft", formula("P_NCAA_TO_DRAFT"), "P_NCAA_TO_DRAFT", "NCAA draft branch", "READY_BASELINE", "NCAA draft-eligible approximation from model-ready transitions."],
     ["Drafted signs", formula("P_DRAFTED_SIGNED"), "P_DRAFTED_SIGNED", "Drafted-to-signed branch", "READY_BASELINE", "Modern public signed-status acquisition."],
@@ -750,11 +753,12 @@ function buildRecommendations() {
     ["Priority", "Data upgrade", "Why it matters", "Recommended source/action", "Status"],
     [1, "MiLB level progression", "Directly improves payoff timing and level-specific salary modeling", "Use licensed TBC MiLB Stats History or a full cached MLB Stats API build; keep output as level-season proxy", "TODO_DATA_UPGRADE"],
     [2, "Pitcher / position-player splits", "Production probabilities and career length may differ materially by role", "Use Retrosheet role validation to create reviewed split tables before changing production anchors", "TODO_DATA_UPGRADE"],
-    [3, "2025 draftee bio/status enrichment", "Improves documentation and source audit, but not mature outcomes", "Import as enrichment only; do not use current 2025 status as outcome evidence", "TODO_DATA_UPGRADE"],
-    [4, "Player-level baseball NIL actuals", "Could affect NCAA payoff branch if reliable amounts exist", "Defer unless licensed, FOIA, or explicitly public baseball player-level amounts are acquired", "TODO_DATA_UPGRADE"],
-    [5, "Domestic-origin college adjustment", "Needed for stricter U.S. high-school-origin framing", "Estimate foreign-origin NCAA/player share or document exclusion limit", "TODO_DATA_UPGRADE"],
-    [6, "Non-NCAA pathway treatment", "JUCO, NAIA, UDFAs may matter for completeness", "Defer to a later scenario branch unless deliverable requires pathway completeness", "TODO_DATA_UPGRADE"],
-    [7, "Complete MLB career earnings below top 100", "Would improve full salary/payoff distribution below superstar tail", "Extend career earnings distribution beyond Spotrac top-100 when a defensible source exists", "TODO_DATA_UPGRADE"],
+    [3, "Direct high-school denominator refinement", "Current numerator is now source-specific, but denominator still uses total NFHS participants divided by four", "Acquire grade-level/senior baseball participant counts from NFHS or state associations", "TODO_DATA_UPGRADE"],
+    [4, "2025 draftee bio/status enrichment", "Improves documentation and source audit, but not mature outcomes", "Import as enrichment only; do not use current 2025 status as outcome evidence", "TODO_DATA_UPGRADE"],
+    [5, "Player-level baseball NIL actuals", "Could affect NCAA payoff branch if reliable amounts exist", "Defer unless licensed, FOIA, or explicitly public baseball player-level amounts are acquired", "TODO_DATA_UPGRADE"],
+    [6, "Domestic-origin college adjustment", "Needed for stricter U.S. high-school-origin framing", "Estimate foreign-origin NCAA/player share or document exclusion limit", "TODO_DATA_UPGRADE"],
+    [7, "Non-NCAA pathway treatment", "JUCO, NAIA, UDFAs may matter for completeness", "Defer to a later scenario branch unless deliverable requires pathway completeness", "TODO_DATA_UPGRADE"],
+    [8, "Complete MLB career earnings below top 100", "Would improve full salary/payoff distribution below superstar tail", "Extend career earnings distribution beyond Spotrac top-100 when a defensible source exists", "TODO_DATA_UPGRADE"],
   ]);
   width(sheet, [["A:A", 90], ["B:B", 270], ["C:D", 360], ["E:E", 180]]);
 }
@@ -1014,6 +1018,26 @@ function seedStochasticRow(parameterId) {
   return seedStochasticRows.find((row) => row.parameter_id === parameterId) ?? {};
 }
 
+function directHsDraftSupport() {
+  const rates = modelRows("direct_hs_draft_rate_inputs.csv")
+    .map((row) => toNumber(row.direct_hs_draft_rate))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (rates.length < 2) return null;
+  return {
+    low: rates[0],
+    mode: medianSorted(rates),
+    high: rates[rates.length - 1],
+    note: "2021-2025 MLB Stats API numerator window; selected value remains 2025 baseline.",
+  };
+}
+
+function medianSorted(values) {
+  const midpoint = Math.floor(values.length / 2);
+  if (values.length % 2) return values[midpoint];
+  return (values[midpoint - 1] + values[midpoint]) / 2;
+}
+
 function buildWorkbookStochasticRows() {
   const transitionMap = {
     P_DIRECT_HS_DRAFT: ["direct_hs_draft", "yes", "Annual direct high-school draft probability from model-ready transitions."],
@@ -1024,9 +1048,11 @@ function buildWorkbookStochasticRows() {
   const rows = Object.entries(transitionMap).map(([parameterId, [nodeId, branchId, modelNote]]) => {
     const seedRow = seedStochasticRow(parameterId);
     const selected = transitionProbability(nodeId, branchId);
-    const low = Number.isFinite(toNumber(seedRow.low)) ? toNumber(seedRow.low) : selected;
-    const high = Number.isFinite(toNumber(seedRow.high)) ? toNumber(seedRow.high) : selected;
-    const mode = selected;
+    const directSupport = parameterId === "P_DIRECT_HS_DRAFT" ? directHsDraftSupport() : null;
+    const low = directSupport?.low ?? (Number.isFinite(toNumber(seedRow.low)) ? toNumber(seedRow.low) : selected);
+    const high = directSupport?.high ?? (Number.isFinite(toNumber(seedRow.high)) ? toNumber(seedRow.high) : selected);
+    const mode = directSupport?.mode ?? selected;
+    const notes = `${modelNote} ${directSupport?.note ?? ""} ${seedRow.notes ?? ""}`.trim();
     return {
       parameter_id: parameterId,
       description: seedRow.description ?? parameterId,
@@ -1035,7 +1061,7 @@ function buildWorkbookStochasticRows() {
       mode: String(mode),
       high: String(high),
       suggested_atrisk_formula: `RiskPert(${formatRiskNumber(low)},${formatRiskNumber(mode)},${formatRiskNumber(high)})`,
-      notes: `${modelNote} ${seedRow.notes ?? ""}`.trim(),
+      notes,
       data_quality_flag: parameterId === "P_DIRECT_HS_DRAFT" ? "TODO_DATA_UPGRADE" : "READY_BASELINE",
     };
   });

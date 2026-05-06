@@ -46,6 +46,7 @@ const seedCsvFiles = [
 
 const modelReadyCsvFiles = [
   "transition_probabilities.csv",
+  "direct_hs_draft_rate_inputs.csv",
   "draft_pick_level_2025.csv",
   "draft_source_distribution.csv",
   "signing_probability_by_source_round.csv",
@@ -191,6 +192,7 @@ async function checkWorkbookContent(workbook) {
     "transition_probabilities_seed.csv",
     "source_register.csv",
     "transition_probabilities.csv",
+    "direct_hs_draft_rate_inputs.csv",
     "signing_bonus_distribution.csv",
     "drafted_to_mlb_probability.csv",
     "milb_payoff_inputs.csv",
@@ -213,6 +215,7 @@ async function checkWorkbookContent(workbook) {
   if (!stochasticText.includes("TODO_DATA_UPGRADE")) failures.push("Stochastic Inputs tab does not retain TODO_DATA_UPGRADE flags.");
   if (!stochasticText.includes("NIL_OFF_BASELINE") || !stochasticText.includes("nil_off")) failures.push("Stochastic Inputs tab does not show NIL-off baseline selection.");
   if (!stochasticText.includes("RiskPert")) failures.push("Stochastic Inputs tab does not retain @RISK RiskPert placeholder formulas.");
+  if (!stochasticText.includes("2021-2025 MLB Stats API")) failures.push("Stochastic Inputs tab does not show direct-HS MLB Stats API support window.");
 
   const modelInspect = await workbook.inspect({ kind: "table", range: "Model!A17:F55", include: "values,formulas", tableMaxRows: 45, tableMaxCols: 6 });
   const modelText = modelInspect.ndjson;
