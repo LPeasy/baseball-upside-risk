@@ -168,7 +168,7 @@ const formulaAuditRecords = [];
 const dataImportRecords = [];
 const unresolvedDataGaps = [
   ["Direct high-school draft denominator", "MLB Stats API supplies the 2021-2025 draft numerator, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations.", "TODO_DATA_UPGRADE"],
-  ["MiLB level progression", "Current Chadwick proxy gives level-season signals and pro-span duration, but not exact service time or validated full level progression.", "TODO_DATA_UPGRADE"],
+  ["Exact MiLB service time", "MLB Stats API level-season progression is now acquired, but it is still a game-weighted level-season proxy rather than exact payroll service days.", "TODO_DATA_UPGRADE"],
   ["Pitcher / position-player splits", "Retrosheet role validation is imported for review, but production probabilities and career-length assumptions remain all-player.", "TODO_DATA_UPGRADE"],
   ["Player-level baseball NIL actuals", "NIL remains a sensitivity-only input because public player-level baseball amounts are incomplete.", "TODO_DATA_UPGRADE"],
   ["2025 draftee bio/current status enrichment", "Imported 2025 bio/status should not be used as mature outcome evidence.", "TODO_DATA_UPGRADE"],
@@ -228,7 +228,7 @@ function buildNarrative() {
     ["NCAA baseball pathway", "Travel-ball, equipment, training, taxes, agent fees, opportunity costs", "PrecisionTree event tree for mutually exclusive pathways", "NCAA transition rates are approximations, not cohort tracking"],
     ["Direct high-school-to-pro pathway", "Scholarship value and foreign/independent league pathways", "@RISK stochastic inputs for uncertainty and payoff skew", "Direct high school draft rate uses MLB Stats API numerator and NFHS senior-cohort approximation"],
     ["Draft signing bonus", "International amateur free-agent pathway", "Gross baseball earnings, not welfare or net lifetime utility", "NIL evidence is weak and all-sport"],
-    ["Minor league and MLB salary", "Non-NCAA path in baseline except scenario notes", "Expected value plus distributional outputs", "MiLB level progression and pitcher/position splits remain upgrade-gated"],
+    ["Minor league and MLB salary", "Non-NCAA path in baseline except scenario notes", "Expected value plus distributional outputs", "Exact MiLB service time and pitcher/position splits remain upgrade-gated"],
     ["Superstar/top-tail MLB payoff", "", "Rare-event tail outcomes should remain visible", "Top-100 tail is imported; lower-tail career earnings remain incomplete"],
   ]);
   width(sheet, [["A:H", 150], ["B:B", 260], ["C:C", 260], ["D:D", 250], ["H:H", 260]]);
@@ -372,7 +372,7 @@ function buildModelCard() {
     ["Event-tree method", "Mutually exclusive branch pathways", "PrecisionTree-ready branch interface", "Visual tree must be manually built/refreshed"],
     ["Uncertainty method", "@RISK stochastic inputs", "RiskPert placeholders and output tags", "Add-in formulas intentionally inactive text until activated"],
     ["Baseline data readiness", "HS denominator, NCAA rate, NCAA draft rate, modern signing, signed-cohort MLB outcomes, AP salaries, actual bonuses, MiLB duration proxy", "Defensible v1 baseline", "Not final empirical model"],
-    ["Data upgrades", "MiLB level progression, pitcher/position splits, NIL actuals, 2025 enrichment, domestic filter, non-NCAA paths", "Explicit TODO flags", "Do not treat blocked data as final"],
+    ["Data upgrades", "exact MiLB service time, pitcher/position splits, NIL actuals, 2025 enrichment, domestic filter, non-NCAA paths", "Explicit TODO flags", "Do not treat limited data as final"],
     ["Primary output", "Expected gross payoff and distribution metrics", "Outputs tab", "Distribution metrics require simulation"],
     ["Review posture", "Auditable inputs, named ranges, checks", "Formula audit and validation script", "Manual add-in verification still required"],
   ]);
@@ -392,8 +392,8 @@ function buildControls() {
     ["Non-NCAA college path", false, "TODO_DATA_UPGRADE", "Scenario extension only until data are added."],
     ["MLB salary model", "AP player-level distribution", "READY_BASELINE", "Model imports current AP salary distribution inputs."],
     ["Superstar definition", "Spotrac top-100 career earnings", "READY_WITH_LIMITATIONS", "Superstar tail is empirical for the top 100, not full lower-tail career earnings."],
-    ["MiLB duration basis", "Chadwick pro-span proxy", "READY_WITH_LIMITATIONS", "Duration by terminal state is imported; level progression remains upgrade-gated."],
-    ["MiLB level progression source", "Blocked / upgrade gated", "TODO_DATA_UPGRADE", "Use licensed TBC or full cached MLB Stats API before promoting level progression."],
+    ["MiLB duration basis", "Chadwick pro-span proxy", "READY_WITH_LIMITATIONS", "Duration by terminal state is imported; exact MiLB service time remains upgrade-gated."],
+    ["MiLB level progression source", "MLB Stats API cache acquired", "READY_WITH_LIMITATIONS", "Use only as game-weighted level-season proxy; Chadwick duration remains active until model impact is reviewed."],
     ["Pitcher / position splits", "Review only", "TODO_DATA_UPGRADE", "Retrosheet validation rows are imported but not used in production anchors."],
     ["2025 bio/status", "Enrichment only", "TODO_DATA_UPGRADE", "Do not use 2025 status as mature outcome evidence."],
     ["@RISK activation", "Manual", "READY_BASELINE", "Activation formulas are visible as text so workbook opens cleanly without @RISK."],
@@ -751,7 +751,7 @@ function buildRecommendations() {
   section(sheet, "A3:E3", "Data improvement priorities");
   table(sheet, `A5:E${5 + unresolvedDataGaps.length}`, [
     ["Priority", "Data upgrade", "Why it matters", "Recommended source/action", "Status"],
-    [1, "MiLB level progression", "Directly improves payoff timing and level-specific salary modeling", "Use licensed TBC MiLB Stats History or a full cached MLB Stats API build; keep output as level-season proxy", "TODO_DATA_UPGRADE"],
+    [1, "MiLB level progression review", "New MLB Stats API level-season rows can improve payoff timing after model-impact review", "Use acquired cache as level-season proxy only; do not claim exact service time", "READY_WITH_LIMITATIONS"],
     [2, "Pitcher / position-player splits", "Production probabilities and career length may differ materially by role", "Use Retrosheet role validation to create reviewed split tables before changing production anchors", "TODO_DATA_UPGRADE"],
     [3, "Direct high-school denominator refinement", "Current numerator is now source-specific, but denominator still uses total NFHS participants divided by four", "Acquire grade-level/senior baseball participant counts from NFHS or state associations", "TODO_DATA_UPGRADE"],
     [4, "2025 draftee bio/status enrichment", "Improves documentation and source audit, but not mature outcomes", "Import as enrichment only; do not use current 2025 status as outcome evidence", "TODO_DATA_UPGRADE"],

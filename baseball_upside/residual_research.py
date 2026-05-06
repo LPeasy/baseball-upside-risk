@@ -12,6 +12,7 @@ import random
 import re
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Iterable
 
@@ -55,6 +56,7 @@ TBC_PUBLIC_DRAFT_SIGNING_FILE = TBC_PUBLIC_DRAFT_ROUND_DIR / "tbc_public_draft_s
 MILB_LEVEL_PROGRESSION_FILE = Path("data/raw/manual_extracts/milb_level_progression_2012_2016.csv")
 MILB_LEVEL_PROGRESSION_VALIDITY_FILE = Path("data/raw/manual_extracts/milb_level_progression_validity_report.csv")
 MLB_STATS_API_MILB_CACHE_FILE = Path("data/raw/source_artifacts/mlb_stats_api_milb_progression_2012_2016.csv")
+MLB_STATS_API_MILB_STATUS_FILE = Path("data/raw/source_artifacts/mlb_stats_api_milb_progression_2012_2016_status.csv")
 
 NIL_RESEARCH_REGISTER_FILE = Path("data/raw/manual_extracts/nil_baseball_player_level_research_register.csv")
 DRAFT_PICK_BIO_STATUS_FILE = Path("data/raw/manual_extracts/draft_pick_bio_status_2025.csv")
@@ -71,6 +73,34 @@ MINOR_SPORT_LEVELS = {
 }
 KNOWN_MILB_LEVELS = {"Rookie", "Single-A", "High-A", "Double-A", "Triple-A", "Unknown"}
 SIGNED_TERMINAL_STATES = ["SIGNED_MILB_ONLY", "SIGNED_MLB_CUP", "SIGNED_MLB_1_TO_3", "SIGNED_MLB_3PLUS", "SIGNED_MLB_SUPERSTAR"]
+MLB_STATS_API_MILB_CACHE_COLUMNS = [
+    "player_index",
+    "draft_year",
+    "overall_pick",
+    "player_name",
+    "mlbam_id",
+    "season",
+    "sport_id",
+    "sport_abbreviation",
+    "level",
+    "team",
+    "league",
+    "stat_group",
+    "games",
+    "source_url",
+]
+MLB_STATS_API_MILB_STATUS_COLUMNS = [
+    "player_index",
+    "draft_year",
+    "overall_pick",
+    "player_name",
+    "mlbam_id",
+    "status",
+    "request_count",
+    "row_count",
+    "error_count",
+    "error_note",
+]
 
 TBC_DRAFT_REGISTER_FILES = [
     Path("data/raw/manual_extracts/tbc_amateur_draft_register_2012_2025.csv"),
@@ -1127,12 +1157,14 @@ def _normalize_mlb_stats_api_cache(project_root: Path) -> pd.DataFrame:
                 "league": _first_value(row, ["league", "league_name"]),
                 "mlb_org": _first_value(row, ["mlb_org"]),
                 "games": _key_int(_first_value(row, ["games", "games_played"])) or 0,
+                "draft_year": _key_int(_first_value(row, ["draft_year"])),
+                "overall_pick": _key_int(_first_value(row, ["overall_pick"])),
                 "tbc_player_id": "",
                 "mlbam_id": _first_value(row, ["mlbam_id", "key_mlbam"]),
                 "player_name": _clean_name(_first_value(row, ["player_name"])),
                 "source_table": str(path),
                 "acquisition_path": "fallback_mlb_stats_api",
-                "match_status": "mlbam_id_from_chadwick_or_source",
+                "match_status": "mlbam_id_from_chadwick_match",
             }
         )
     stats = pd.DataFrame(rows)
@@ -1143,8 +1175,14 @@ def _attach_draft_keys_to_level_stats(stats: pd.DataFrame, draft: pd.DataFrame, 
     if stats.empty:
         return stats
     stats = stats.copy()
-    stats["draft_year"] = ""
-    stats["overall_pick"] = ""
+    if "draft_year" not in stats:
+        stats["draft_year"] = ""
+    else:
+        stats["draft_year"] = stats["draft_year"].fillna("")
+    if "overall_pick" not in stats:
+        stats["overall_pick"] = ""
+    else:
+        stats["overall_pick"] = stats["overall_pick"].fillna("")
     if not id_lookup.empty:
         for id_col in ["tbc_player_id", "mlbam_id"]:
             keyed = id_lookup[id_lookup[id_col].astype(str).str.strip() != ""] if id_col in id_lookup else pd.DataFrame()
@@ -1251,11 +1289,14 @@ def milb_level_progression(project_root: Path, allow_network: bool = False) -> p
         source_name = "The Baseball Cube Minor League Stats History" if is_tbc else "MLB Stats API minor league year-by-year stats"
         source_url = f"{row['source_table']} | {TBC_MILB_STATS_HISTORY_URL if is_tbc else MLB_STATS_API_SPORTS_URL}"
         note = "Game-weighted player-season level proxy from affiliated MiLB stats; not exact payroll service days."
+        draft_year = int(float(row["draft_year"]))
+        overall_pick = int(float(row["overall_pick"]))
+        season = int(float(row["season"]))
         attrs = {
-            "draft_year": row["draft_year"],
-            "overall_pick": row["overall_pick"],
+            "draft_year": draft_year,
+            "overall_pick": overall_pick,
             "player_name": row["player_name"],
-            "season": row["season"],
+            "season": season,
             "level": row["level"],
             "games": row["games"],
             "game_weighted_level_fraction": row["game_weighted_level_fraction"],
@@ -1268,7 +1309,7 @@ def milb_level_progression(project_root: Path, allow_network: bool = False) -> p
             "validation_report": str(MILB_LEVEL_PROGRESSION_VALIDITY_FILE),
             "missing_data_reason": "",
         }
-        _record(rows, f"milb_level_{row['draft_year']}_{row['overall_pick']}_{row['season']}_{_norm(row['level'])}", attrs, meta(source_name, source_url, "2012-2016 draft cohorts observed through source extract", "Tier 2" if is_tbc else "Tier 3", "Medium-high" if is_tbc else "Medium", "derived", False, note))
+        _record(rows, f"milb_level_{draft_year}_{overall_pick}_{season}_{_norm(row['level'])}", attrs, meta(source_name, source_url, "2012-2016 draft cohorts observed through source extract", "Tier 2" if is_tbc else "Tier 3", "Medium-high" if is_tbc else "Medium", "derived", False, note))
     out = pd.DataFrame(rows)
     out_path = project_root / MILB_LEVEL_PROGRESSION_FILE
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1485,19 +1526,10 @@ def draft_pick_bio_status_2025(project_root: Path, base_pick_df: pd.DataFrame | 
     return out
 
 
-def acquire_mlb_stats_api_milb_progression(
-    project_root: Path,
-    max_players: int | None = None,
-    sleep_seconds: float = 0.25,
-) -> pd.DataFrame:
-    """Fetch MLB Stats API minor-league year-by-year rows for matched MLBAM IDs.
-
-    This is opt-in because full-cohort player-level API acquisition is slow.
-    """
-
+def _mlb_stats_api_milb_cohort(project_root: Path) -> pd.DataFrame:
+    draft = _load_modern_draft_rows(project_root, allow_network=False)
     from .milb_durations import CHADWICK_REGISTER_DIR
 
-    draft = _load_modern_draft_rows(project_root, allow_network=False)
     register_files = sorted((project_root / CHADWICK_REGISTER_DIR).glob("people-*.csv"))
     if draft.empty or not register_files:
         return pd.DataFrame()
@@ -1506,50 +1538,227 @@ def acquire_mlb_stats_api_milb_progression(
     register["name_key"] = (register["name_first"].fillna("") + " " + register["name_last"].fillna("")).map(_norm)
     draft["name_key"] = draft["player_name"].map(_norm)
     cohort = draft[draft["model_validation_cohort"].astype(str).str.lower().isin(["true", "1"])].copy()
-    by_name = register[register["key_mlbam"].astype(str).str.strip() != ""].drop_duplicates("name_key", keep=False)
+    register["key_mlbam"] = register["key_mlbam"].fillna("").astype(str).str.strip()
+    valid_register_mlbam = ~register["key_mlbam"].str.lower().isin(["", "<na>", "nan", "none"])
+    by_name = register[valid_register_mlbam].drop_duplicates("name_key", keep=False)
     cohort = cohort.merge(by_name[["name_key", "key_mlbam"]], on="name_key", how="left")
-    cohort = cohort[cohort["key_mlbam"].astype(str).str.strip() != ""]
-    if max_players is not None:
-        cohort = cohort.head(max_players)
-    rows = []
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; baseball-upside-risk/1.0; public research cache)"}
-    for _, player in cohort.iterrows():
-        mlbam_id = str(player["key_mlbam"]).strip()
-        for sport_id, level in MINOR_SPORT_LEVELS.items():
-            for group in ["hitting", "pitching"]:
-                response = requests.get(
-                    MLB_STATS_API_PLAYER_STATS_URL.format(mlbam_id=mlbam_id),
-                    params={"stats": "yearByYear", "group": group, "sportId": sport_id},
-                    headers=headers,
-                    timeout=30,
+    cohort["key_mlbam"] = cohort["key_mlbam"].fillna("").astype(str).str.strip()
+    cohort = cohort[~cohort["key_mlbam"].str.lower().isin(["", "<na>", "nan", "none"])]
+    cohort = cohort.sort_values(["draft_year", "overall_pick", "player_name"]).reset_index(drop=True)
+    cohort["player_index"] = range(len(cohort))
+    return cohort
+
+
+def _read_milb_api_cache(project_root: Path) -> pd.DataFrame:
+    path = project_root / MLB_STATS_API_MILB_CACHE_FILE
+    if not path.exists():
+        return pd.DataFrame(columns=MLB_STATS_API_MILB_CACHE_COLUMNS)
+    return pd.read_csv(path, dtype="string")
+
+
+def _read_milb_api_status(project_root: Path) -> pd.DataFrame:
+    path = project_root / MLB_STATS_API_MILB_STATUS_FILE
+    if not path.exists():
+        return pd.DataFrame(columns=MLB_STATS_API_MILB_STATUS_COLUMNS)
+    return pd.read_csv(path, dtype="string")
+
+
+def _write_milb_api_checkpoints(project_root: Path, rows: pd.DataFrame, statuses: pd.DataFrame) -> None:
+    cache_path = project_root / MLB_STATS_API_MILB_CACHE_FILE
+    status_path = project_root / MLB_STATS_API_MILB_STATUS_FILE
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    rows = rows.reindex(columns=MLB_STATS_API_MILB_CACHE_COLUMNS)
+    statuses = statuses.reindex(columns=MLB_STATS_API_MILB_STATUS_COLUMNS)
+    cache_tmp = cache_path.with_suffix(f"{cache_path.suffix}.tmp")
+    status_tmp = status_path.with_suffix(f"{status_path.suffix}.tmp")
+    rows.to_csv(cache_tmp, index=False)
+    statuses.to_csv(status_tmp, index=False)
+    cache_tmp.replace(cache_path)
+    status_tmp.replace(status_path)
+
+
+def _get_mlb_stats_api_json(
+    url: str,
+    params: dict,
+    headers: dict,
+    retries: int,
+    timeout_seconds: float,
+    backoff_seconds: float,
+) -> requests.Response:
+    last_error: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            response = requests.get(url, params=params, headers=headers, timeout=timeout_seconds)
+            response.raise_for_status()
+            return response
+        except requests.RequestException as exc:
+            last_error = exc
+            if attempt < retries:
+                time.sleep(backoff_seconds * (2**attempt))
+    assert last_error is not None
+    raise last_error
+
+
+def _fetch_mlb_stats_api_milb_player(
+    player: pd.Series,
+    headers: dict,
+    sleep_seconds: float,
+    retries: int,
+    timeout_seconds: float,
+    backoff_seconds: float,
+) -> tuple[pd.DataFrame, dict]:
+    mlbam_id = str(player["key_mlbam"]).strip()
+    player_rows = []
+    errors = []
+    request_count = 0
+    for sport_id, level in MINOR_SPORT_LEVELS.items():
+        params = {"stats": "yearByYear", "group": "hitting,pitching", "sportId": sport_id}
+        try:
+            response = _get_mlb_stats_api_json(
+                MLB_STATS_API_PLAYER_STATS_URL.format(mlbam_id=mlbam_id),
+                params=params,
+                headers=headers,
+                retries=max(int(retries), 0),
+                timeout_seconds=timeout_seconds,
+                backoff_seconds=backoff_seconds,
+            )
+        except requests.RequestException as exc:
+            errors.append(f"{sport_id}/hitting,pitching: {type(exc).__name__}: {str(exc)[:160]}")
+            continue
+        request_count += 1
+        for stat_block in response.json().get("stats", []):
+            stat_group = stat_block.get("group", {}).get("displayName", "")
+            for split in stat_block.get("splits", []):
+                stat = split.get("stat", {})
+                games = stat.get("gamesPlayed") or stat.get("gamesPitched") or stat.get("games") or 0
+                player_rows.append(
+                    {
+                        "player_index": player["player_index"],
+                        "draft_year": player["draft_year"],
+                        "overall_pick": player["overall_pick"],
+                        "player_name": player["player_name"],
+                        "mlbam_id": mlbam_id,
+                        "season": split.get("season", ""),
+                        "sport_id": sport_id,
+                        "sport_abbreviation": split.get("sport", {}).get("abbreviation", ""),
+                        "level": level,
+                        "team": split.get("team", {}).get("name", ""),
+                        "league": split.get("league", {}).get("name", ""),
+                        "stat_group": stat_group,
+                        "games": games,
+                        "source_url": response.url,
+                    }
                 )
-                response.raise_for_status()
-                stats = response.json().get("stats", [])
-                splits = stats[0].get("splits", []) if stats else []
-                for split in splits:
-                    stat = split.get("stat", {})
-                    games = stat.get("gamesPlayed") or stat.get("gamesPitched") or stat.get("games") or 0
-                    rows.append(
-                        {
-                            "draft_year": player["draft_year"],
-                            "overall_pick": player["overall_pick"],
-                            "player_name": player["player_name"],
-                            "mlbam_id": mlbam_id,
-                            "season": split.get("season", ""),
-                            "sport_id": sport_id,
-                            "sport_abbreviation": split.get("sport", {}).get("abbreviation", ""),
-                            "level": level,
-                            "team": split.get("team", {}).get("name", ""),
-                            "league": split.get("league", {}).get("name", ""),
-                            "stat_group": group,
-                            "games": games,
-                            "source_url": response.url,
-                        }
-                    )
-                time.sleep(sleep_seconds)
-    out = pd.DataFrame(rows)
-    if not out.empty:
-        path = project_root / MLB_STATS_API_MILB_CACHE_FILE
-        path.parent.mkdir(parents=True, exist_ok=True)
-        out.to_csv(path, index=False)
-    return out
+        time.sleep(sleep_seconds)
+    if errors and player_rows:
+        status = "partial"
+    elif errors:
+        status = "failed"
+    else:
+        status = "completed"
+    status_row = {
+        "player_index": player["player_index"],
+        "draft_year": player["draft_year"],
+        "overall_pick": player["overall_pick"],
+        "player_name": player["player_name"],
+        "mlbam_id": mlbam_id,
+        "status": status,
+        "request_count": request_count,
+        "row_count": len(player_rows),
+        "error_count": len(errors),
+        "error_note": " | ".join(errors),
+    }
+    return pd.DataFrame(player_rows), status_row
+
+
+def acquire_mlb_stats_api_milb_progression(
+    project_root: Path,
+    max_players: int | None = None,
+    sleep_seconds: float = 0.25,
+    start_index: int = 0,
+    force: bool = False,
+    retries: int = 3,
+    timeout_seconds: float = 30,
+    backoff_seconds: float = 1.0,
+    workers: int = 1,
+) -> pd.DataFrame:
+    """Fetch MLB Stats API minor-league year-by-year rows for matched MLBAM IDs.
+
+    This is opt-in because full-cohort player-level API acquisition is slow.
+    The cache and status files are checkpointed after every player.
+    """
+
+    cohort = _mlb_stats_api_milb_cohort(project_root)
+    if cohort.empty:
+        return pd.DataFrame(columns=MLB_STATS_API_MILB_CACHE_COLUMNS)
+    start_index = max(int(start_index or 0), 0)
+    selected = cohort[cohort["player_index"] >= start_index].copy()
+    if max_players is not None:
+        selected = selected.head(max_players)
+    cached = _read_milb_api_cache(project_root)
+    statuses = _read_milb_api_status(project_root)
+    valid_mlbam_ids = set(cohort["key_mlbam"].astype(str))
+    if not cached.empty and "mlbam_id" in cached:
+        cached = cached[cached["mlbam_id"].astype(str).isin(valid_mlbam_ids)].copy()
+    if not statuses.empty and "mlbam_id" in statuses:
+        statuses = statuses[statuses["mlbam_id"].astype(str).isin(valid_mlbam_ids)].copy()
+    if not cached.empty:
+        status_ids = set(statuses["mlbam_id"].astype(str)) if "mlbam_id" in statuses else set()
+        cached_counts = cached.groupby("mlbam_id", dropna=False).size().to_dict()
+        missing_status_rows = []
+        for _, player in cohort.iterrows():
+            mlbam_id = str(player["key_mlbam"])
+            if mlbam_id in cached_counts and mlbam_id not in status_ids:
+                missing_status_rows.append(
+                    {
+                        "player_index": player["player_index"],
+                        "draft_year": player["draft_year"],
+                        "overall_pick": player["overall_pick"],
+                        "player_name": player["player_name"],
+                        "mlbam_id": mlbam_id,
+                        "status": "completed",
+                        "request_count": 0,
+                        "row_count": cached_counts[mlbam_id],
+                        "error_count": 0,
+                        "error_note": "status_reconstructed_from_existing_cache",
+                    }
+                )
+        if missing_status_rows:
+            statuses = pd.concat([statuses, pd.DataFrame(missing_status_rows)], ignore_index=True)
+            _write_milb_api_checkpoints(project_root, cached, statuses)
+    completed_ids = set()
+    if not force and not statuses.empty:
+        completed_ids = set(statuses.loc[statuses["status"].astype(str).isin(["completed", "partial"]), "mlbam_id"].astype(str))
+    if not force and not cached.empty and "mlbam_id" in cached:
+        completed_ids |= set(cached["mlbam_id"].astype(str).str.strip())
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; baseball-upside-risk/1.0; public research cache)"}
+    players = [player for _, player in selected.iterrows() if str(player["key_mlbam"]).strip() not in completed_ids]
+
+    def checkpoint(player_rows: pd.DataFrame, status_row: dict) -> None:
+        nonlocal cached, statuses
+        mlbam_id = str(status_row["mlbam_id"])
+        cached = cached[cached.get("mlbam_id", pd.Series(dtype="string")).astype(str) != mlbam_id] if not cached.empty else cached
+        statuses = statuses[statuses.get("mlbam_id", pd.Series(dtype="string")).astype(str) != mlbam_id] if not statuses.empty else statuses
+        if not player_rows.empty:
+            cached = pd.concat([cached, player_rows], ignore_index=True)
+        statuses = pd.concat([statuses, pd.DataFrame([status_row])], ignore_index=True)
+        _write_milb_api_checkpoints(project_root, cached, statuses)
+
+    worker_count = max(int(workers or 1), 1)
+    if worker_count == 1:
+        for player in players:
+            checkpoint(
+                *_fetch_mlb_stats_api_milb_player(player, headers, sleep_seconds, retries, timeout_seconds, backoff_seconds)
+            )
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [
+                executor.submit(_fetch_mlb_stats_api_milb_player, player, headers, sleep_seconds, retries, timeout_seconds, backoff_seconds)
+                for player in players
+            ]
+            for future in as_completed(futures):
+                checkpoint(*future.result())
+
+    if not cached.empty or not statuses.empty:
+        _write_milb_api_checkpoints(project_root, cached, statuses)
+    return cached.reindex(columns=MLB_STATS_API_MILB_CACHE_COLUMNS)

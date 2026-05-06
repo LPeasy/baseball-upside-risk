@@ -3,7 +3,7 @@
 | data_gap | why_it_matters | status |
 |---|---|---|
 | Direct high-school draft denominator | MLB Stats API supplies the 2021-2025 draft numerator, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations. | TODO_DATA_UPGRADE |
-| MiLB level progression | Current Chadwick proxy gives level-season signals and pro-span duration, but not exact service time or validated full level progression. | TODO_DATA_UPGRADE |
+| Exact MiLB service time | MLB Stats API level-season progression is now acquired, but it is still a game-weighted level-season proxy rather than exact payroll service days. | TODO_DATA_UPGRADE |
 | Pitcher / position-player splits | Retrosheet role validation is imported for review, but production probabilities and career-length assumptions remain all-player. | TODO_DATA_UPGRADE |
 | Player-level baseball NIL actuals | NIL remains a sensitivity-only input because public player-level baseball amounts are incomplete. | TODO_DATA_UPGRADE |
 | 2025 draftee bio/current status enrichment | Imported 2025 bio/status should not be used as mature outcome evidence. | TODO_DATA_UPGRADE |
