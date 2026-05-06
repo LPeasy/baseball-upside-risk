@@ -22,7 +22,7 @@ The current package models gross baseball-related payoff only. It excludes taxes
 - Reproducible build command: `python -m baseball_upside.acquire --build-all`
 - Validation command: `python -m baseball_upside.validate`
 - Test suite: `python -m pytest -q`
-- Latest verified test status: `51 passed`
+- Latest verified test status: `53 passed`
 - Repo-local source artifacts and generated outputs are included for reproducibility.
 - Workbook-ready model inputs are in [`outputs/model_ready/`](outputs/model_ready/).
 - Workbook skeleton is in [`outputs/workbooks/pro_baseball_upside_model_skeleton.xlsx`](outputs/workbooks/pro_baseball_upside_model_skeleton.xlsx).
@@ -67,7 +67,7 @@ python -m pytest -q
 | [`drafted_to_mlb_signed_modern_validation.csv`](outputs/model_ready/drafted_to_mlb_signed_modern_validation.csv) | Signed-conditioned 2012-2016 rounds 1-20 draft-to-MLB validation used for production all-source outcome rows after coverage gates pass. |
 | [`retrosheet_mlb_career_role_validation_2012_2016.csv`](outputs/model_ready/retrosheet_mlb_career_role_validation_2012_2016.csv) | Retrosheet MLB-side validation and role enrichment for the mature 2012-2016 model cohort. |
 | [`milb_payoff_inputs.csv`](outputs/model_ready/milb_payoff_inputs.csv) | MiLB salary ranges and Chadwick Register duration proxies. |
-| [`milb_level_progression_2012_2016.csv`](outputs/model_ready/milb_level_progression_2012_2016.csv) | Source-tagged acquisition gate for level-by-level MiLB progression. Currently blocked until a TBC MiLB Stats History extract or MLB Stats API cache is acquired. |
+| [`milb_level_progression_2012_2016.csv`](outputs/model_ready/milb_level_progression_2012_2016.csv) | MLB Stats API level-season progression proxy for the 2012-2016 model cohort. Validated as game-weighted level-season data, not exact service days. |
 | [`mlb_salary_distribution_inputs.csv`](outputs/model_ready/mlb_salary_distribution_inputs.csv) | Current MLB annual salary distribution inputs from the AP player-level salary list. |
 | [`salary_escalation_inputs.csv`](outputs/model_ready/salary_escalation_inputs.csv) | Nominal future MLB salary escalation scenario from CBA/CBT growth, AP salary growth, and Lahman salary/payroll context. |
 | [`career_length_distribution.csv`](outputs/model_ready/career_length_distribution.csv) | MLB career-length parameters from SABR/Lahman mature debut cohorts. |
@@ -90,7 +90,7 @@ python -m pytest -q
 | SABR/Lahman Baseball Database | MLB career-length distributions and modern draft outcome validation. |
 | Chadwick Register | Professional playing-span proxy for MiLB duration by terminal state. |
 | Retrosheet biofile and allplayers CSVs | MLB-side career game cross-checks, bio fields, and pitcher/position role enrichment. |
-| Baseball-Reference, Perfect Game, and MLB Stats API | Public fallback acquisition paths for historical signed status, 2025 bio/status fields, and MiLB level progression where accessible. |
+| Baseball-Reference, Perfect Game, and MLB Stats API | Public acquisition paths for historical signed status, 2025 bio/status fields, and MLB Stats API MiLB level progression where accessible. |
 | AP 2026 MLB salary list and AP/Washington Post anchors | Current player-level MLB annual salary distribution and calibration anchors. |
 | SABR/Lahman salaries, MLBPA CBA, MLB CBT glossary, and Spotrac CBA tables | Salary escalation context: historical salary distributions, team payrolls, minimum salaries, and CBT thresholds. |
 | Spotrac and Baseball-Reference career earnings/salary leaders | Superstar career-earnings tail and cross-source validation. |
@@ -114,7 +114,7 @@ The package favors deterministic, auditable tables over opaque formulas or aggre
 - Production all-source signing rates use modern public 2021-2025 current 20-round signing calibration where available.
 - The direct high-school draft probability uses the 2025 MLB Stats API high-school numerator, cross-checked to Baseball Cube, and uses 2021-2025 MLB Stats API rates for stochastic support.
 - Retrosheet validates MLB career games and role splits for modern draftees, but it is not used as draft signing, MiLB service-time, salary, or NIL evidence.
-- MiLB duration uses Chadwick Register professional calendar spans as a proxy, not exact level-by-level service time.
+- MiLB duration uses Chadwick Register professional calendar spans as a proxy; MLB Stats API level progression is validated as game-weighted level-season data, not exact service days.
 - NIL is optional and can be turned off without breaking the core baseball pathway.
 
 ## Residual Research Acquisition Commands
@@ -150,7 +150,7 @@ Important caveats:
 - Direct high-school draft numerator evidence is improved with MLB Stats API 2021-2025 draft data, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations.
 - NCAA rates are useful approximations, not exact longitudinal cohort tracking.
 - The all-drafted modern outcome table remains audit/sensitivity context. Production all-source outcome rows now come from signed-conditioned modern evidence after the signed-status gate passes; source/position-specific SABR/Karcher detail remains sensitivity-only.
-- MiLB duration is a professional calendar-year proxy. The new level-progression output is present but blocked until a TBC or MLB Stats API level source is acquired; it will still be a level-season proxy, not exact payroll days.
+- MiLB duration is a professional calendar-year proxy. The new MLB Stats API level-progression output is acquired and validated, but it is still a level-season proxy, not exact payroll days.
 - NIL remains sensitivity-only because public baseball NIL data are aggregate disclosure data, not player-level contracts. Actual amounts are allowed only from licensed, FOIA-released, or explicitly public records.
 - The model estimates gross baseball-related upside, not net present value or after-tax take-home income.
 

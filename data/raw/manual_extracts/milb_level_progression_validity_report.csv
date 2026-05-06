@@ -1,2 +1,5 @@
 validity_check,value,status,note
-level_progression_rows,0,blocked,No level-by-level MiLB source extract has been acquired.
+level_progression_rows,16382,pass,Player-season-level rows in the normalized progression table.
+known_level_share,1.0,pass,Levels must map to known MiLB categories.
+player_year_fraction_max,1.0,pass,Game-weighted fractions should sum to <=1 by player-season.
+model_rule_exact_service_days_claimed,False,pass,"Output is labeled as a level-season proxy, not exact payroll service days."

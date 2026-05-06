@@ -1139,7 +1139,7 @@ def model_card_inputs() -> pd.DataFrame:
         ("warning", "nil", "NIL data use baseball-specific aggregate proxies, not player-level baseball contracts.", "Keep NIL optional with off, low, central, and high cases."),
         ("upgrade", "signing_bonus", "Signing bonus distribution uses actual Spotrac signed-player bonuses by pick bucket when the repo-local PDF parse is available.", "Use empirical p10/median/p90 rows and validate against signed/unsigned counts."),
         ("upgrade", "milb_duration", "MiLB duration uses Chadwick Register professional playing spans matched to modern draft cohorts when available.", "Use empirical p10/median/p90 rows; disclose that the proxy is calendar-year based and not level-by-level MiLB service time."),
-        ("upgrade", "milb_level_progression_gate", "MiLB level progression now has a source-tagged acquisition gate for TBC MiLB Stats History or MLB Stats API caches.", "Use only as a level-season proxy after validation; keep Chadwick calendar-year duration as sensitivity context."),
+        ("upgrade", "milb_level_progression", "MiLB level progression now uses the acquired MLB Stats API cache for game-weighted level-season proxy rows.", "Use only as a level-season proxy after validation; keep Chadwick calendar-year duration active until model impact is reviewed."),
         ("upgrade", "mlb_salary", "MLB salary distribution uses the AP player-level salary extract when available and keeps AP summary anchors as calibration rows.", "Validate mean, median, threshold counts, and top-50 concentration against AP anchors."),
         ("upgrade", "salary_escalation", "Future MLB salary escalation now has a lean input built from CBA/CBT growth anchors, AP current salary growth, and Lahman historical salary/payroll context.", "Use as a nominal annual escalation sensitivity for future MLB payoff amounts; do not treat revenue context as a core model driver."),
         ("upgrade", "career_length", "MLB career length uses SABR/Lahman appearance-season data from mature modern debut cohorts when available.", "Use empirical p10/median/p90 rows; disclose that appearance seasons are not exact service time."),
@@ -1224,7 +1224,12 @@ def main() -> None:
     parser.add_argument("--mlb-stats-api-draft-end-year", type=int, default=2025, help="Last year for MLB Stats API draft-window acquisition.")
     parser.add_argument("--acquire-tbc-public-draft-signing-gaps", action="store_true", help="Fetch public TBC draft-round pages for BRef rows with unknown signed status.")
     parser.add_argument("--mlb-stats-api-max-players", type=int, help="Optional player cap for MLB Stats API acquisition smoke runs.")
+    parser.add_argument("--mlb-stats-api-start-index", type=int, default=0, help="Zero-based player index for resumable MLB Stats API MiLB acquisition chunks.")
     parser.add_argument("--mlb-stats-api-sleep-seconds", type=float, default=0.25, help="Delay between MLB Stats API requests.")
+    parser.add_argument("--mlb-stats-api-retries", type=int, default=3, help="Retry count for MLB Stats API MiLB requests.")
+    parser.add_argument("--mlb-stats-api-timeout-seconds", type=float, default=30, help="Timeout for MLB Stats API MiLB requests.")
+    parser.add_argument("--mlb-stats-api-backoff-seconds", type=float, default=1.0, help="Initial exponential backoff delay for MLB Stats API MiLB retries.")
+    parser.add_argument("--mlb-stats-api-workers", type=int, default=1, help="Conservative parallel worker count for MLB Stats API MiLB acquisition.")
     parser.add_argument("--acquire-retrosheet", action="store_true", help="Opt-in Retrosheet ZIP acquisition for MLB bio/role validation.")
     parser.add_argument("--acquire-salary-escalation", action="store_true", help="Opt-in acquisition for historical salary/payroll and CBA salary escalation inputs.")
     args = parser.parse_args()
@@ -1245,7 +1250,17 @@ def main() -> None:
         )
         print(f"Cached {len(df)} Baseball-Reference draft signing rows")
     elif args.acquire_mlb_stats_api_milb:
-        df = acquire_mlb_stats_api_milb_progression(Path.cwd(), max_players=args.mlb_stats_api_max_players, sleep_seconds=args.mlb_stats_api_sleep_seconds)
+        df = acquire_mlb_stats_api_milb_progression(
+            Path.cwd(),
+            max_players=args.mlb_stats_api_max_players,
+            sleep_seconds=args.mlb_stats_api_sleep_seconds,
+            start_index=args.mlb_stats_api_start_index,
+            force=args.force,
+            retries=args.mlb_stats_api_retries,
+            timeout_seconds=args.mlb_stats_api_timeout_seconds,
+            backoff_seconds=args.mlb_stats_api_backoff_seconds,
+            workers=args.mlb_stats_api_workers,
+        )
         print(f"Cached {len(df)} MLB Stats API MiLB progression rows")
     elif args.acquire_mlb_stats_api_draft_window:
         years = range(args.mlb_stats_api_draft_start_year, args.mlb_stats_api_draft_end_year + 1)

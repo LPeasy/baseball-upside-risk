@@ -118,23 +118,25 @@ This replaces the prior MiLB duration scenario rows with empirical p10/median/p9
 
 Limitations: this is a calendar-year proxy, not exact level-by-level MiLB service time. It does not identify whether a player was at Rookie, Single-A, High-A, Double-A, or Triple-A in each season, and it does not estimate partial-season payroll days.
 
-## MiLB level-progression acquisition gate
+## MiLB level-progression acquisition
 
-The build now writes `outputs/model_ready/milb_level_progression_2012_2016.csv` and `data/raw/manual_extracts/milb_level_progression_validity_report.csv`.
+The build now writes `outputs/model_ready/milb_level_progression_2012_2016.csv`, `data/raw/manual_extracts/milb_level_progression_validity_report.csv`, `data/raw/source_artifacts/mlb_stats_api_milb_progression_2012_2016.csv`, and `data/raw/source_artifacts/mlb_stats_api_milb_progression_2012_2016_status.csv`.
 
-Preferred source path: place a licensed The Baseball Cube Minor League Stats History extract at `data/raw/manual_extracts/tbc_minor_league_stats_history_2012_2016.csv` or one of the documented `data/raw/source_artifacts/tbc_*minor_league_stats*.csv` paths. The normalizer expects player-season-level stats with some combination of `year`, `team`, `league`, `level`, `mlb-org`, `tbc-player-id`, `mlbamid`, player name, and games.
+The committed MLB Stats API cache covers 2,465 MLBAM-addressable 2012-2016 model-cohort players. Current acquisition status has 2,465 completed players, 0 failed players, 19,676 raw API-derived player-level stat rows, and 16,382 normalized model-ready level-season rows.
 
-Fallback A: run the opt-in MLB Stats API cache command:
+Preferred licensed cross-check path: place a licensed The Baseball Cube Minor League Stats History extract at `data/raw/manual_extracts/tbc_minor_league_stats_history_2012_2016.csv` or one of the documented `data/raw/source_artifacts/tbc_*minor_league_stats*.csv` paths. The normalizer expects player-season-level stats with some combination of `year`, `team`, `league`, `level`, `mlb-org`, `tbc-player-id`, `mlbamid`, player name, and games.
+
+The opt-in MLB Stats API cache command is:
 
 ```bash
 python -m baseball_upside.acquire --acquire-mlb-stats-api-milb --mlb-stats-api-max-players 25
 ```
 
-Remove the player cap for a full run after a smoke test. The command uses Chadwick Register name/MLBAM matches and public minor-league sport IDs (`11=AAA`, `12=AA`, `13=High-A`, `14=Single-A`, `16=Rookie`) from the MLB Stats API sports endpoint.
+Remove the player cap for a full run after a smoke test. The command is resumable, writes per-player acquisition status, retries transient API failures, and supports chunk controls with `--mlb-stats-api-start-index`, `--mlb-stats-api-max-players`, and `--mlb-stats-api-workers`. It uses Chadwick Register name/MLBAM matches and public minor-league sport IDs (`11=AAA`, `12=AA`, `13=High-A`, `14=Single-A`, `16=Rookie`) from the MLB Stats API sports endpoint.
 
 Fallback B remains a public Baseball-Reference Register or public TBC player-page scrape saved as a normalized source extract. The build does not bypass access controls or paywalls.
 
-The model rule is enforced in validation: rows are game-weighted player-season level fractions, levels must map to known MiLB categories, player-season fractions must sum to `<=1.0`, and the output is labeled as a `level-season proxy`, not exact payroll service time. The existing Chadwick calendar-year proxy remains the active MiLB duration input until this source is acquired.
+The model rule is enforced in validation: rows are game-weighted player-season level fractions, levels must map to known MiLB categories, player-season fractions must sum to `<=1.0`, and the output is labeled as a `level-season proxy`, not exact payroll service time. The current validity report passes all checks. The existing Chadwick calendar-year proxy remains the active MiLB duration input until model impact is reviewed.
 
 ## Lahman salary table
 

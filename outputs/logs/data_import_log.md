@@ -29,7 +29,7 @@
 | model_ready | drafted_to_mlb_signed_modern_validation.csv | 41 | 25 | external_source_table | External only | outputs/model_ready/drafted_to_mlb_signed_modern_validation.csv |
 | model_ready | retrosheet_mlb_career_role_validation_2012_2016.csv | 3100 | 52 | external_source_table | External only | outputs/model_ready/retrosheet_mlb_career_role_validation_2012_2016.csv |
 | model_ready | milb_payoff_inputs.csv | 10 | 32 | tbl_model_ready_milb_payoff_inputs | Data!A324:AF334 | outputs/model_ready/milb_payoff_inputs.csv |
-| model_ready | milb_level_progression_2012_2016.csv | 1 | 24 | external_source_table | External only | outputs/model_ready/milb_level_progression_2012_2016.csv |
+| model_ready | milb_level_progression_2012_2016.csv | 16382 | 24 | external_source_table | External only | outputs/model_ready/milb_level_progression_2012_2016.csv |
 | model_ready | mlb_salary_distribution_inputs.csv | 13 | 28 | tbl_model_ready_mlb_salary_distribution_inputs | Data!A339:AB352 | outputs/model_ready/mlb_salary_distribution_inputs.csv |
 | model_ready | salary_escalation_inputs.csv | 1 | 18 | tbl_model_ready_salary_escalation_inputs | Data!A357:R358 | outputs/model_ready/salary_escalation_inputs.csv |
 | model_ready | career_length_distribution.csv | 5 | 26 | tbl_model_ready_career_length_distribution | Data!A363:Z368 | outputs/model_ready/career_length_distribution.csv |

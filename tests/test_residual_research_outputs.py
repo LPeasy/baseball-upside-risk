@@ -5,17 +5,21 @@ from baseball_upside.modern_draft_outcomes import MODERN_DRAFT_OUTCOMES_FILE
 from baseball_upside.residual_research import (
     BREF_DRAFT_SIGNING_COMBINED_FILE,
     DRAFTED_TO_MLB_SIGNED_MODERN_VALIDATION_FILE,
+    MLB_STATS_API_MILB_CACHE_FILE,
+    MLB_STATS_API_MILB_STATUS_FILE,
     MILB_LEVEL_PROGRESSION_FILE,
     NIL_RESEARCH_REGISTER_FILE,
     SIGNING_PROBABILITY_MODERN_FILE,
     TBC_DRAFT_REGISTER_2025_FILES,
     TBC_MILB_STATS_FILES,
+    acquire_mlb_stats_api_milb_progression,
     drafted_to_mlb_signed_modern_validation,
     historical_draft_signing_status,
     milb_level_progression,
     nil_baseball_player_level_research_register,
     signing_probability_modern_by_source_round,
 )
+from baseball_upside.milb_durations import CHADWICK_REGISTER_DIR
 
 
 def _write_minimal_modern_outcomes(root):
@@ -118,6 +122,71 @@ def test_tbc_milb_stats_history_builds_level_year_fractions(tmp_path):
     assert set(out["level"]) == {"Single-A", "Double-A"}
     assert abs(out["game_weighted_level_fraction"].astype(float).sum() - 1.0) < 1e-9
     assert out["duration_basis"].str.contains("proxy").all()
+
+
+def test_mlb_stats_api_milb_acquisition_checkpoints_and_normalizes(tmp_path, monkeypatch):
+    _write_minimal_modern_outcomes(tmp_path)
+    register = tmp_path / CHADWICK_REGISTER_DIR / "people-test.csv"
+    register.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {"key_mlbam": "1001", "key_bbref": "signed01", "name_first": "Signed", "name_last": "Player", "pro_played_first": 2012, "pro_played_last": 2014},
+        ]
+    ).to_csv(register, index=False)
+
+    class Response:
+        def __init__(self, url, params):
+            self.url = f"{url}?sportId={params['sportId']}&group={params['group']}"
+            self.params = params
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            if self.params["sportId"] == 14:
+                return {"stats": [{"group": {"displayName": "hitting"}, "splits": [{"season": "2013", "team": {"name": "Club A"}, "league": {"name": "League A"}, "sport": {"abbreviation": "A"}, "stat": {"gamesPlayed": 30}}]}]}
+            if self.params["sportId"] == 12:
+                return {"stats": [{"group": {"displayName": "hitting"}, "splits": [{"season": "2013", "team": {"name": "Club AA"}, "league": {"name": "League AA"}, "sport": {"abbreviation": "AA"}, "stat": {"gamesPlayed": 70}}]}]}
+            return {"stats": [{"splits": []}]}
+
+    monkeypatch.setattr("baseball_upside.residual_research.requests.get", lambda url, params, headers, timeout: Response(url, params))
+
+    cache = acquire_mlb_stats_api_milb_progression(tmp_path, max_players=1, sleep_seconds=0, retries=0)
+    out = milb_level_progression(tmp_path)
+    status = pd.read_csv(tmp_path / MLB_STATS_API_MILB_STATUS_FILE)
+
+    assert (tmp_path / MLB_STATS_API_MILB_CACHE_FILE).exists()
+    assert status.iloc[0]["status"] == "completed"
+    assert status.iloc[0]["request_count"] == 5
+    assert len(cache) == 2
+    assert set(out["level"]) == {"Single-A", "Double-A"}
+    assert abs(out["game_weighted_level_fraction"].astype(float).sum() - 1.0) < 1e-9
+
+
+def test_mlb_stats_api_milb_acquisition_records_failed_players(tmp_path, monkeypatch):
+    _write_minimal_modern_outcomes(tmp_path)
+    register = tmp_path / CHADWICK_REGISTER_DIR / "people-test.csv"
+    register.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        [
+            {"key_mlbam": "1001", "key_bbref": "signed01", "name_first": "Signed", "name_last": "Player", "pro_played_first": 2012, "pro_played_last": 2014},
+        ]
+    ).to_csv(register, index=False)
+
+    def fail(*args, **kwargs):
+        raise requests.RequestException("blocked")
+
+    import requests
+
+    monkeypatch.setattr("baseball_upside.residual_research.requests.get", fail)
+
+    cache = acquire_mlb_stats_api_milb_progression(tmp_path, max_players=1, sleep_seconds=0, retries=0, backoff_seconds=0)
+    status = pd.read_csv(tmp_path / MLB_STATS_API_MILB_STATUS_FILE)
+
+    assert cache.empty
+    assert status.iloc[0]["status"] == "failed"
+    assert status.iloc[0]["error_count"] == 5
+    assert "blocked" in status.iloc[0]["error_note"]
 
 
 def test_2025_tbc_bio_status_source_enriches_pick_level_output(tmp_path):
