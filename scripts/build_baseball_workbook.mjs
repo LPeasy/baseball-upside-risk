@@ -7,8 +7,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..");
 const packageDir = path.join(projectRoot, "pro_baseball_upside_model_codex_package");
-const dataDir = path.join(packageDir, "data");
+const seedDataDir = path.join(packageDir, "data");
 const outputDir = path.join(projectRoot, "outputs");
+const modelReadyDir = path.join(outputDir, "model_ready");
 const workbookDir = path.join(outputDir, "workbooks");
 const logDir = path.join(outputDir, "logs");
 const renderDir = path.join(logDir, "rendered");
@@ -33,7 +34,7 @@ const requiredTabs = [
   "Checks",
 ];
 
-const csvFiles = [
+const seedCsvFiles = [
   "seed_inputs.csv",
   "transition_probabilities_seed.csv",
   "draft_source_summary_2025.csv",
@@ -47,6 +48,50 @@ const csvFiles = [
   "workbook_tabs.csv",
 ];
 
+const modelReadyCsvFiles = [
+  "transition_probabilities.csv",
+  "direct_hs_draft_rate_inputs.csv",
+  "draft_pick_level_2025.csv",
+  "draft_source_distribution.csv",
+  "signing_probability_by_source_round.csv",
+  "signing_probability_sabr_karcher_prior.csv",
+  "signing_bonus_distribution.csv",
+  "drafted_to_mlb_probability.csv",
+  "drafted_to_mlb_probability_sabr_karcher_prior.csv",
+  "drafted_to_mlb_probability_modern_vs_karcher.csv",
+  "drafted_to_mlb_modern_validation.csv",
+  "historical_draft_signing_status_2012_2025.csv",
+  "signing_probability_modern_by_source_round.csv",
+  "drafted_to_mlb_signed_modern_validation.csv",
+  "retrosheet_mlb_career_role_validation_2012_2016.csv",
+  "milb_payoff_inputs.csv",
+  "milb_level_progression_2012_2016.csv",
+  "mlb_salary_distribution_inputs.csv",
+  "salary_escalation_inputs.csv",
+  "career_length_distribution.csv",
+  "superstar_tail_inputs.csv",
+  "nil_scenario_inputs.csv",
+  "nil_baseball_player_level_research_register.csv",
+  "draft_pick_bio_status_2025.csv",
+  "data_quality_register.csv",
+  "model_card_inputs.csv",
+];
+
+const embeddedModelReadyCsvFiles = new Set([
+  "transition_probabilities.csv",
+  "direct_hs_draft_rate_inputs.csv",
+  "signing_bonus_distribution.csv",
+  "drafted_to_mlb_probability.csv",
+  "milb_payoff_inputs.csv",
+  "mlb_salary_distribution_inputs.csv",
+  "salary_escalation_inputs.csv",
+  "career_length_distribution.csv",
+  "superstar_tail_inputs.csv",
+  "nil_scenario_inputs.csv",
+  "data_quality_register.csv",
+  "model_card_inputs.csv",
+]);
+
 const requiredNamedRanges = [
   "P_DIRECT_HS_DRAFT",
   "P_HS_TO_NCAA",
@@ -59,6 +104,7 @@ const requiredNamedRanges = [
   "MLB_AVG_SALARY",
   "MLB_MEDIAN_SALARY",
   "MLB_MIN_SALARY",
+  "P_MLB_1_TO_3_BRANCH",
 ];
 
 const colors = {
@@ -81,19 +127,15 @@ await fs.mkdir(workbookDir, { recursive: true });
 await fs.mkdir(logDir, { recursive: true });
 await fs.mkdir(renderDir, { recursive: true });
 
-const csvData = {};
-for (const file of csvFiles) {
-  const fullPath = path.join(dataDir, file);
-  const text = await fs.readFile(fullPath, "utf8");
-  const parsed = parseCsv(text);
-  csvData[file] = parsed;
-}
+const seedImportEntries = await loadCsvEntries(seedCsvFiles, seedDataDir, "seed");
+const modelReadyImportEntries = await loadCsvEntries(modelReadyCsvFiles, modelReadyDir, "model_ready");
+const importEntries = [...seedImportEntries, ...modelReadyImportEntries];
+
+const csvData = Object.fromEntries(seedImportEntries.map((entry) => [entry.file, entry.parsed]));
+const modelReadyData = Object.fromEntries(modelReadyImportEntries.map((entry) => [entry.file, entry.parsed]));
 
 const seedInputs = csvData["seed_inputs.csv"].rows;
-const stochasticRows = csvData["transition_probabilities_seed.csv"].rows;
-const slotRows = csvData["draft_slot_value_ranges_2025.csv"].rows;
-const milbRows = csvData["minor_league_salary_ranges.csv"].rows;
-const karcherRows = csvData["draft_to_mlb_by_round_karcher.csv"].rows;
+const seedStochasticRows = csvData["transition_probabilities_seed.csv"].rows;
 const terminalStates = csvData["terminal_states.csv"].rows;
 const outputSpecs = csvData["outputs_spec.csv"].rows;
 const sources = csvData["source_register.csv"].rows;
@@ -102,18 +144,12 @@ const deterministicRows = seedInputs.filter((row) =>
   ["published_current", "derived_current"].includes(String(row.evidence_tier || "").trim()),
 );
 
-const signingBonusProxy = average(
-  slotRows
-    .map((row) => midpoint(toNumber(row.slot_value_min_usd), toNumber(row.slot_value_max_usd)))
-    .filter((value) => Number.isFinite(value)),
-);
-const milbAnnualSalaryProxy = average(
-  milbRows
-    .map((row) => midpoint(toNumber(row.salary_low), toNumber(row.salary_high)))
-    .filter((value) => Number.isFinite(value)),
-);
-const reachMlbProxy = average(karcherRows.map((row) => toNumber(row.p_mlb_given_signed)).filter(Number.isFinite));
-const mlb3PlusProxy = average(karcherRows.map((row) => toNumber(row.p_mlb_3plus_years_given_signed)).filter(Number.isFinite));
+const modelReadyAnchors = buildModelReadyAnchors();
+const stochasticRows = buildWorkbookStochasticRows();
+const signingBonusProxy = modelReadyAnchors.signingBonusProxy;
+const milbAnnualSalaryProxy = modelReadyAnchors.milbAnnualSalaryProxy;
+const reachMlbProxy = modelReadyAnchors.reachMlbProxy;
+const mlb3PlusProxy = modelReadyAnchors.mlb3PlusProxy;
 
 const workbook = Workbook.create();
 const maybeDefault = workbook.worksheets.getItemOrNull?.("Sheet1");
@@ -131,14 +167,14 @@ const namedRangeRecords = [];
 const formulaAuditRecords = [];
 const dataImportRecords = [];
 const unresolvedDataGaps = [
-  ["Full MLB player-level salary distribution", "Current package has AP current salary anchors, not a full empirical player-level distribution.", "TODO_DATA_UPGRADE"],
-  ["Full 2025 draft pick-level dataset", "Need pick number, source, signed/unsigned, bonus, and school type where possible.", "TODO_DATA_UPGRADE"],
-  ["Actual signing bonus data", "Slot values proxy bonus opportunity, but bonuses differ materially from slots.", "TODO_DATA_UPGRADE"],
+  ["Direct high-school draft denominator", "MLB Stats API supplies the 2021-2025 draft numerator, but the denominator still uses total NFHS participants divided by four. Acquire grade-level/senior baseball participant counts from NFHS or state associations.", "TODO_DATA_UPGRADE"],
+  ["MiLB level progression", "Current Chadwick proxy gives level-season signals and pro-span duration, but not exact service time or validated full level progression.", "TODO_DATA_UPGRADE"],
+  ["Pitcher / position-player splits", "Retrosheet role validation is imported for review, but production probabilities and career-length assumptions remain all-player.", "TODO_DATA_UPGRADE"],
+  ["Player-level baseball NIL actuals", "NIL remains a sensitivity-only input because public player-level baseball amounts are incomplete.", "TODO_DATA_UPGRADE"],
+  ["2025 draftee bio/current status enrichment", "Imported 2025 bio/status should not be used as mature outcome evidence.", "TODO_DATA_UPGRADE"],
   ["College baseball domestic-origin filter", "Needed to isolate U.S. high-school-origin players more carefully.", "TODO_DATA_UPGRADE"],
-  ["Baseball-specific NIL distribution", "Current NIL evidence is all-sport proxy data, not baseball-specific.", "TODO_DATA_UPGRADE"],
-  ["Minor league career length and level progression", "Annual salary ranges are available; expected years by level are not.", "TODO_DATA_UPGRADE"],
-  ["MLB career length distribution including pitchers", "Current career-length evidence is incomplete for all-player modeling.", "TODO_DATA_UPGRADE"],
   ["Non-NCAA pathway treatment", "JUCO, NAIA, undrafted free agents, and other paths need either data or scenario treatment.", "TODO_DATA_UPGRADE"],
+  ["Complete MLB career earnings below top 100", "Superstar tail is anchored to Spotrac top-100 career earnings; lower-tail career earnings still use current salary and career-length proxies.", "TODO_DATA_UPGRADE"],
 ];
 
 let modelRefsForOutput = null;
@@ -190,10 +226,10 @@ function buildNarrative() {
   table(sheet, "A9:H17", [
     ["Included", "Excluded from MVP", "Model framing", "Primary limitation"],
     ["NCAA baseball pathway", "Travel-ball, equipment, training, taxes, agent fees, opportunity costs", "PrecisionTree event tree for mutually exclusive pathways", "NCAA transition rates are approximations, not cohort tracking"],
-    ["Direct high-school-to-pro pathway", "Scholarship value and foreign/independent league pathways", "@RISK stochastic inputs for uncertainty and payoff skew", "Direct high school draft rate uses annual draft counts and senior-cohort approximation"],
+    ["Direct high-school-to-pro pathway", "Scholarship value and foreign/independent league pathways", "@RISK stochastic inputs for uncertainty and payoff skew", "Direct high school draft rate uses MLB Stats API numerator and NFHS senior-cohort approximation"],
     ["Draft signing bonus", "International amateur free-agent pathway", "Gross baseball earnings, not welfare or net lifetime utility", "NIL evidence is weak and all-sport"],
-    ["Minor league and MLB salary", "Non-NCAA path in baseline except scenario notes", "Expected value plus distributional outputs", "MLB salary anchors are current but not player-level empirical distribution"],
-    ["Superstar/top-tail MLB payoff", "", "Rare-event tail outcomes should remain visible", "Signing bonus and MiLB duration need better data"],
+    ["Minor league and MLB salary", "Non-NCAA path in baseline except scenario notes", "Expected value plus distributional outputs", "MiLB level progression and pitcher/position splits remain upgrade-gated"],
+    ["Superstar/top-tail MLB payoff", "", "Rare-event tail outcomes should remain visible", "Top-100 tail is imported; lower-tail career earnings remain incomplete"],
   ]);
   width(sheet, [["A:H", 150], ["B:B", 260], ["C:C", 260], ["D:D", 250], ["H:H", 260]]);
 }
@@ -206,12 +242,13 @@ function buildPoocs() {
     ["Category", "Item", "Workbook treatment", "Notes"],
     ["Pathway", "High school only / exits pathway", "Terminal state with zero baseball payoff", "Majority path"],
     ["Pathway", "NCAA baseball pathway", "Eligible for optional NIL and NCAA draft path", "NIL stays scenario/weak proxy"],
-    ["Pathway", "Direct high-school-to-draft pathway", "Modeled before NCAA to avoid double counting", "Uses current draft-source proxy"],
+    ["Pathway", "Direct high-school-to-draft pathway", "Modeled before NCAA to avoid double counting", "Uses MLB Stats API numerator with NFHS denominator proxy"],
     ["Pathway", "Drafted but unsigned", "Terminal state with no signing bonus", "NIL may apply only on NCAA path"],
     ["Pathway", "Signed pro / MiLB only", "Pro terminal outcome", "Uses MiLB salary proxy pending career-duration data"],
-    ["Pathway", "Signed pro / reaches MLB briefly", "Pro terminal outcome", "Uses MLB minimum salary anchor"],
-    ["Pathway", "Signed pro / MLB 3+ seasons", "Pro terminal outcome", "Uses MLB median salary anchor"],
-    ["Pathway", "Superstar/top-tail MLB", "Top-tail terminal outcome", "Uses explicit TODO proxy until career salary data are added"],
+    ["Pathway", "Signed pro / reaches MLB briefly", "Pro terminal outcome", "Uses MLB minimum salary and cup career-length proxy"],
+    ["Pathway", "Signed pro / MLB 1-3 seasons", "Pro terminal outcome", "Uses MLB median salary and 1-3 career-length proxy"],
+    ["Pathway", "Signed pro / MLB 3+ seasons", "Pro terminal outcome", "Uses MLB median salary and 3+ career-length proxy"],
+    ["Pathway", "Superstar/top-tail MLB", "Top-tail terminal outcome", "Uses Spotrac top-100 career earnings tail"],
     ["Consequence", "Gross baseball-related payoff", "NIL + bonus + MiLB earnings + MLB earnings", "No costs, taxes, scholarships, or welfare interpretation"],
   ]);
   width(sheet, [["A:A", 130], ["B:B", 260], ["C:C", 300], ["D:D", 360]]);
@@ -225,14 +262,15 @@ function buildTechnicalDocumentation() {
     ["Topic", "Workbook implementation", "Formula / logic", "Audit rule"],
     ["Payoff", "Terminal path audit", "Total payoff = NIL + signing bonus + MiLB earnings + MLB earnings", "Terminal payoff must be non-negative"],
     ["Branch order", "Model and Tree Interface", "Direct draft first, then NCAA, then NIL, NCAA draft, signing, pro outcome", "Path probabilities must sum to 1"],
-    ["Direct draft", "Named range P_DIRECT_HS_DRAFT", "123 high school picks / estimated HS senior cohort", "Keep source value separate from selected input"],
+    ["Direct draft", "Named range P_DIRECT_HS_DRAFT", "2025 MLB Stats API HS picks / estimated NFHS senior cohort; stochastic support from 2021-2025 rates", "Keep source value separate from selected input"],
     ["NCAA path", "Named range P_HS_TO_NCAA", "NCAA 8.8% approximation", "Do not treat as longitudinal certainty"],
     ["NCAA draft", "Named range P_NCAA_TO_DRAFT", "NCAA 4.9% draft-eligible approximation", "Bound within [0,1]"],
-    ["Draft signing", "Named range P_DRAFTED_SIGNED", "2025 signed / total picks", "Round-specific signing should replace fallback later"],
-    ["NIL", "Scenario input", "Material NIL probability and amount use placeholder RiskPert inputs", "Always flagged TODO_DATA_UPGRADE"],
-    ["MLB salary", "Payoff anchors", "AP 2026 average, median, and minimum", "Empirical player-level table remains data gap"],
+    ["Draft signing", "Named range P_DRAFTED_SIGNED", "Modern public signed-status acquisition", "Round/source detail remains imported as source table"],
+    ["NIL", "Scenario input", "Core model uses nil_off; sensitivity rows stay imported", "Do not promote weak NIL actuals into baseline"],
+    ["MLB salary", "Payoff anchors", "AP 2026 player-level distribution inputs", "Career earnings below top 100 remain upgrade-gated"],
     ["PrecisionTree", "Tree Interface", "Conditional branch table plus terminal path audit", "Do not hardcode branch values in visual tree"],
     ["@RISK", "Stochastic Inputs and Outputs", "Activation formulas are visible as text", "Workbook opens cleanly without add-in"],
+    ["Model-ready imports", "Data tab and data_import_log.md", "outputs/model_ready/*.csv tables import separately from seed/support tables", "Only validated anchors are promoted into core model logic"],
   ]);
   section(sheet, "A18:H18", "Reference scripts used as implementation patterns");
   table(sheet, "A20:D25", [
@@ -248,15 +286,49 @@ function buildTechnicalDocumentation() {
 
 function buildData() {
   const sheet = sheets.Data;
-  title(sheet, "A1:J1", "Imported Seed Data");
-  let row = 3;
-  for (const file of csvFiles) {
-    const parsed = csvData[file];
+  title(sheet, "A1:J1", "Imported Seed and Model-Ready Data");
+
+  section(sheet, "A3:H3", "Import manifest");
+  const manifestHeaders = ["source_group", "file", "rows", "columns", "workbook_storage", "workbook_range", "source_path", "promotion_rule"];
+  const manifestRows = importEntries.map((entry) => [
+    entry.sourceGroup,
+    entry.file,
+    entry.parsed.rows.length,
+    entry.parsed.headers.length,
+    shouldEmbedDataTable(entry) ? "embedded_support_table" : "external_source_table",
+    shouldEmbedDataTable(entry) ? "See data_import_log.md" : "External only",
+    relativePath(entry.fullPath),
+    entry.sourceGroup === "model_ready"
+      ? shouldEmbedDataTable(entry)
+        ? "Embedded because it directly supports promoted workbook anchors."
+        : "Kept outside workbook; row count and path are validated, but source rows remain in outputs/model_ready/."
+      : "Legacy seed/support table embedded for workbook portability.",
+  ]);
+  table(sheet, `A5:H${5 + manifestRows.length}`, [manifestHeaders, ...manifestRows]);
+  sheet.getRange(`C6:D${5 + manifestRows.length}`).format.numberFormat = "#,##0";
+
+  let row = 5 + manifestRows.length + 4;
+  section(sheet, a1(row, 1, 1, 8), "Embedded support tables");
+  row += 2;
+  for (const entry of importEntries) {
+    if (!shouldEmbedDataTable(entry)) {
+      dataImportRecords.push({
+        sourceGroup: entry.sourceGroup,
+        file: entry.file,
+        rows: entry.parsed.rows.length,
+        columns: entry.parsed.headers.length,
+        tableName: "external_source_table",
+        range: "External only",
+        sourcePath: relativePath(entry.fullPath),
+      });
+      continue;
+    }
+    const parsed = entry.parsed;
     const headers = parsed.headers;
     const rows = parsed.rows;
     const cols = Math.max(headers.length, 1);
     const titleRange = a1(row, 1, 1, Math.min(Math.max(cols, 5), 10));
-    section(sheet, titleRange, `${file} (${rows.length} rows)`);
+    section(sheet, titleRange, `${entry.sourceGroup}/${entry.file} (${rows.length} rows)`);
     row += 1;
     const headerRow = row;
     writeMatrix(sheet, row, 1, [headers]);
@@ -268,19 +340,21 @@ function buildData() {
       body(sheet, a1(row, 1, values.length, cols));
     }
     const tableRange = a1(headerRow, 1, rows.length + 1, cols);
-    const tableName = tableNameFor(file);
+    const tableName = tableNameForImport(entry);
     try {
       const tableObj = sheet.tables.add(tableRange, true, tableName);
       tableObj.style = "TableStyleMedium2";
     } catch (error) {
-      console.warn(`WARN table add failed for ${file}: ${error.message}`);
+      console.warn(`WARN table add failed for ${entry.sourceGroup}/${entry.file}: ${error.message}`);
     }
     dataImportRecords.push({
-      file,
+      sourceGroup: entry.sourceGroup,
+      file: entry.file,
       rows: rows.length,
       columns: headers.length,
       tableName,
       range: `Data!${tableRange}`,
+      sourcePath: relativePath(entry.fullPath),
     });
     row += values.length + 3;
   }
@@ -297,8 +371,8 @@ function buildModelCard() {
     ["Payoff components", "NIL, signing bonus, MiLB salary, MLB salary", "Terminal payoff formula", "Costs and scholarships excluded"],
     ["Event-tree method", "Mutually exclusive branch pathways", "PrecisionTree-ready branch interface", "Visual tree must be manually built/refreshed"],
     ["Uncertainty method", "@RISK stochastic inputs", "RiskPert placeholders and output tags", "Add-in formulas intentionally inactive text until activated"],
-    ["Baseline data readiness", "HS denominator, NCAA rate, NCAA draft rate, direct HS draft proxy, signing proxy, MiLB salary ranges, MLB salary anchors", "First-pass skeleton", "Not final empirical model"],
-    ["Data upgrades", "NIL, bonuses, MLB salaries, MiLB duration, non-NCAA paths", "Explicit TODO flags", "Do not treat placeholders as final"],
+    ["Baseline data readiness", "HS denominator, NCAA rate, NCAA draft rate, modern signing, signed-cohort MLB outcomes, AP salaries, actual bonuses, MiLB duration proxy", "Defensible v1 baseline", "Not final empirical model"],
+    ["Data upgrades", "MiLB level progression, pitcher/position splits, NIL actuals, 2025 enrichment, domestic filter, non-NCAA paths", "Explicit TODO flags", "Do not treat blocked data as final"],
     ["Primary output", "Expected gross payoff and distribution metrics", "Outputs tab", "Distribution metrics require simulation"],
     ["Review posture", "Auditable inputs, named ranges, checks", "Formula audit and validation script", "Manual add-in verification still required"],
   ]);
@@ -314,20 +388,18 @@ function buildControls() {
     ["Simulation iterations", 10000, "READY_BASELINE", "Baseline early-test setting; increase after model review."],
     ["Sampling type", "Latin Hypercube", "READY_BASELINE", "Use in @RISK simulation settings if available."],
     ["Random seed", 20260504, "READY_BASELINE", "User-set seed for reproducibility."],
-    ["NIL toggle", true, "READY_BASELINE", "NIL applies only on NCAA path."],
+    ["NIL toggle", false, "NIL_OFF_BASELINE", "Core pathway uses nil_off; NIL scenario rows remain imported for sensitivity."],
     ["Non-NCAA college path", false, "TODO_DATA_UPGRADE", "Scenario extension only until data are added."],
-    ["MLB salary model", "AP anchor", "READY_BASELINE", "Use AP 2026 anchors until player-level salary data are added."],
-    ["Superstar definition", "Career earnings > $100M placeholder", "TODO_DATA_UPGRADE", "Replace with empirical top-tail definition."],
-    ["MiLB career years proxy", 3, "TODO_DATA_UPGRADE", "Placeholder until MiLB career duration data are added."],
-    ["MLB 3+ career years proxy", 3, "TODO_DATA_UPGRADE", "Placeholder for short regular MLB career payoff."],
-    ["Superstar career salary proxy", 100000000, "TODO_DATA_UPGRADE", "Explicit top-tail placeholder."],
-    ["Superstar share of MLB reachers", 0.01, "TODO_DATA_UPGRADE", "Placeholder until salary/career tail data are added."],
+    ["MLB salary model", "AP player-level distribution", "READY_BASELINE", "Model imports current AP salary distribution inputs."],
+    ["Superstar definition", "Spotrac top-100 career earnings", "READY_WITH_LIMITATIONS", "Superstar tail is empirical for the top 100, not full lower-tail career earnings."],
+    ["MiLB duration basis", "Chadwick pro-span proxy", "READY_WITH_LIMITATIONS", "Duration by terminal state is imported; level progression remains upgrade-gated."],
+    ["MiLB level progression source", "Blocked / upgrade gated", "TODO_DATA_UPGRADE", "Use licensed TBC or full cached MLB Stats API before promoting level progression."],
+    ["Pitcher / position splits", "Review only", "TODO_DATA_UPGRADE", "Retrosheet validation rows are imported but not used in production anchors."],
+    ["2025 bio/status", "Enrichment only", "TODO_DATA_UPGRADE", "Do not use 2025 status as mature outcome evidence."],
     ["@RISK activation", "Manual", "READY_BASELINE", "Activation formulas are visible as text so workbook opens cleanly without @RISK."],
     ["PrecisionTree activation", "Manual", "READY_BASELINE", "Use Tree Interface branch links; do not copy Palisade hidden sheets."],
   ]);
   sheet.getRange("B5:B5").format.numberFormat = "0";
-  sheet.getRange("B13:B15").format.numberFormat = "$#,##0";
-  sheet.getRange("B16:B16").format.numberFormat = "0.0%";
   width(sheet, [["A:A", 230], ["B:B", 180], ["C:C", 170], ["D:D", 430]]);
 }
 
@@ -445,39 +517,52 @@ function buildModel() {
   section(sheet, "A6:F6", "Selected event inputs");
   table(sheet, "A8:F14", [
     ["Parameter", "Selected value", "Named range", "Role", "Data flag", "Notes"],
-    ["Direct HS draft", formula("P_DIRECT_HS_DRAFT"), "P_DIRECT_HS_DRAFT", "Direct high-school-to-pro branch", "READY_BASELINE", "Current-year proxy"],
-    ["HS to NCAA", formula("P_HS_TO_NCAA"), "P_HS_TO_NCAA", "College branch after no direct draft", "READY_BASELINE", "NCAA approximation"],
-    ["NCAA to draft", formula("P_NCAA_TO_DRAFT"), "P_NCAA_TO_DRAFT", "NCAA draft branch", "READY_BASELINE", "NCAA approximation"],
-    ["Drafted signs", formula("P_DRAFTED_SIGNED"), "P_DRAFTED_SIGNED", "Drafted-to-signed branch", "READY_BASELINE", "Fallback overall 2025 signing rate"],
-    ["NCAA material NIL", formula("P_NIL_ANY_NCAA_BASEBALL"), "P_NIL_ANY_NCAA_BASEBALL", "NIL branch inside NCAA path", "TODO_DATA_UPGRADE", "All-sport proxy assumption"],
-    ["NIL amount if any", formula("NIL_AMOUNT_IF_ANY"), "NIL_AMOUNT_IF_ANY", "Conditional NIL payoff", "TODO_DATA_UPGRADE", "All-sport proxy assumption"],
+    ["Direct HS draft", formula("P_DIRECT_HS_DRAFT"), "P_DIRECT_HS_DRAFT", "Direct high-school-to-pro branch", "TODO_DATA_UPGRADE", "2025 MLB Stats API numerator / NFHS senior-cohort proxy; keep denominator upgrade explicit."],
+    ["HS to NCAA", formula("P_HS_TO_NCAA"), "P_HS_TO_NCAA", "College branch after no direct draft", "READY_BASELINE", "NCAA participation approximation from model-ready transitions."],
+    ["NCAA to draft", formula("P_NCAA_TO_DRAFT"), "P_NCAA_TO_DRAFT", "NCAA draft branch", "READY_BASELINE", "NCAA draft-eligible approximation from model-ready transitions."],
+    ["Drafted signs", formula("P_DRAFTED_SIGNED"), "P_DRAFTED_SIGNED", "Drafted-to-signed branch", "READY_BASELINE", "Modern public signed-status acquisition."],
+    ["NCAA material NIL", formula("P_NIL_ANY_NCAA_BASEBALL"), "P_NIL_ANY_NCAA_BASEBALL", "NIL branch inside NCAA path", "NIL_OFF_BASELINE", "nil_off scenario selected; sensitivities remain imported."],
+    ["NIL amount if any", formula("NIL_AMOUNT_IF_ANY"), "NIL_AMOUNT_IF_ANY", "Conditional NIL payoff", "NIL_OFF_BASELINE", "nil_off scenario selected; do not promote weak NIL actuals."],
   ]);
   sheet.getRange("B9:B13").format.numberFormat = "0.0000%";
   sheet.getRange("B14:B14").format.numberFormat = "$#,##0";
 
   section(sheet, "A17:F17", "Payoff and pro outcome anchors");
   const anchorRows = [
-    ["SIGNING_BONUS_PROXY", signingBonusProxy, "USD", "Average midpoint of 2025 slot-value buckets with assigned values", "TODO_DATA_UPGRADE", "Replace with actual bonus data"],
-    ["MILB_ANNUAL_SALARY_PROXY", milbAnnualSalaryProxy, "USD/year", "Average midpoint across packaged MiLB level salary ranges", "TODO_DATA_UPGRADE", "Replace with career level progression"],
-    ["MILB_CAREER_YEARS_PROXY", formula("Controls!B13"), "years", "Scenario control", "TODO_DATA_UPGRADE", "Placeholder"],
-    ["MLB_REGULAR_CAREER_YEARS_PROXY", formula("Controls!B14"), "years", "Scenario control", "TODO_DATA_UPGRADE", "Placeholder"],
-    ["SUPERSTAR_CAREER_SALARY_PROXY", formula("Controls!B15"), "USD career", "Scenario control", "TODO_DATA_UPGRADE", "Placeholder top-tail payoff"],
-    ["P_REACH_MLB_PROXY", reachMlbProxy, "probability", "Average Karcher/SABR p_mlb_given_signed by round bucket", "READY_BASELINE_PROXY", "Round weighting should be added later"],
-    ["P_MLB_3PLUS_PROXY", mlb3PlusProxy, "probability", "Average Karcher/SABR p_mlb_3plus_years_given_signed by round bucket", "READY_BASELINE_PROXY", "Round weighting should be added later"],
-    ["P_SUPERSTAR_GIVEN_MLB", formula("Controls!B16"), "probability", "Scenario control", "TODO_DATA_UPGRADE", "Placeholder"],
-    ["P_SUPERSTAR_BRANCH", formula("MIN(P_REACH_MLB_PROXY*P_SUPERSTAR_GIVEN_MLB,P_MLB_3PLUS_PROXY)"), "probability", "Signed-player pro outcome branch", "TODO_DATA_UPGRADE", "Tail placeholder"],
-    ["P_REGULAR_BRANCH", formula("MAX(P_MLB_3PLUS_PROXY-P_SUPERSTAR_BRANCH,0)"), "probability", "Signed-player pro outcome branch", "READY_BASELINE_PROXY", "Derived from Karcher proxy"],
-    ["P_CUP_BRANCH", formula("MAX(P_REACH_MLB_PROXY-P_MLB_3PLUS_PROXY,0)"), "probability", "Signed-player pro outcome branch", "READY_BASELINE_PROXY", "Derived from Karcher proxy"],
-    ["P_MILB_ONLY_BRANCH", formula("MAX(1-P_REACH_MLB_PROXY,0)"), "probability", "Signed-player pro outcome branch", "READY_BASELINE_PROXY", "Derived complement"],
+    ["SIGNING_BONUS_PROXY", signingBonusProxy, "USD", "Weighted mean of actual signed-player bonuses", "READY_BASELINE", "Source: outputs/model_ready/signing_bonus_distribution.csv"],
+    ["MILB_ANNUAL_SALARY_PROXY", milbAnnualSalaryProxy, "USD/year", "Average of model-ready annual salary modes by level", "READY_WITH_LIMITATIONS", "Level progression remains upgrade-gated."],
+    ["MILB_YEARS_SIGNED_MILB_ONLY", modelReadyAnchors.milbDuration.SIGNED_MILB_ONLY, "years", "Chadwick pro-span duration mode by terminal state", "READY_WITH_LIMITATIONS", "Proxy duration, not exact service time."],
+    ["MILB_YEARS_SIGNED_MLB_CUP", modelReadyAnchors.milbDuration.SIGNED_MLB_CUP, "years", "Chadwick pro-span duration mode by terminal state", "READY_WITH_LIMITATIONS", "Proxy duration, not exact service time."],
+    ["MILB_YEARS_SIGNED_MLB_1_TO_3", modelReadyAnchors.milbDuration.SIGNED_MLB_1_TO_3, "years", "Chadwick pro-span duration mode by terminal state", "READY_WITH_LIMITATIONS", "Proxy duration, not exact service time."],
+    ["MILB_YEARS_SIGNED_MLB_3PLUS", modelReadyAnchors.milbDuration.SIGNED_MLB_3PLUS, "years", "Chadwick pro-span duration mode by terminal state", "READY_WITH_LIMITATIONS", "Proxy duration, not exact service time."],
+    ["MILB_YEARS_SIGNED_MLB_SUPERSTAR", modelReadyAnchors.milbDuration.SIGNED_MLB_SUPERSTAR, "years", "Chadwick pro-span duration mode by terminal state", "READY_WITH_LIMITATIONS", "Proxy duration, not exact service time."],
+    ["MLB_CAREER_YEARS_CUP", modelReadyAnchors.careerLength.SIGNED_MLB_CUP, "years", "Modern signed-cohort career-length mode", "READY_BASELINE", "Game-equivalent season proxy for cup outcomes."],
+    ["MLB_CAREER_YEARS_1_TO_3", modelReadyAnchors.careerLength.SIGNED_MLB_1_TO_3, "years", "Modern signed-cohort career-length mode", "READY_BASELINE", "Used for explicit MLB 1-3 terminal state."],
+    ["MLB_CAREER_YEARS_3PLUS", modelReadyAnchors.careerLength.SIGNED_MLB_3PLUS, "years", "Modern signed-cohort career-length mode", "READY_BASELINE", "All-player, not pitcher/position split."],
+    ["MLB_CAREER_YEARS_SUPERSTAR", modelReadyAnchors.careerLength.SIGNED_MLB_SUPERSTAR, "years", "Modern signed-cohort career-length mode", "READY_BASELINE", "Used as context; superstar payoff uses career earnings tail."],
+    ["MLB_SALARY_ESCALATION_MODE", modelReadyAnchors.salaryEscalationMode, "annual rate", "Current salary escalation sensitivity mode", "READY_BASELINE", "Imported for scenario use and salary escalation documentation."],
+    ["SUPERSTAR_CAREER_SALARY_PROXY", modelReadyAnchors.superstarCareerEarnings, "USD career", "Spotrac top-100 career earnings mode", "READY_WITH_LIMITATIONS", "Top-tail only; not full career-earnings curve."],
+    ["P_REACH_MLB_PROXY", reachMlbProxy, "probability", "Weighted modern signed-cohort MLB reach probability", "READY_BASELINE", "Aggregated across all_sources/all round buckets."],
+    ["P_MLB_3PLUS_PROXY", mlb3PlusProxy, "probability", "Weighted modern signed-cohort MLB 3+ or superstar probability", "READY_BASELINE", "Aggregated across all_sources/all round buckets."],
+    ["P_MILB_ONLY_BRANCH", modelReadyAnchors.proOutcome.SIGNED_MILB_ONLY, "probability", "Signed-player pro outcome branch", "READY_BASELINE", "Weighted modern signed-cohort terminal probability."],
+    ["P_CUP_BRANCH", modelReadyAnchors.proOutcome.SIGNED_MLB_CUP, "probability", "Signed-player pro outcome branch", "READY_BASELINE", "Weighted modern signed-cohort terminal probability."],
+    ["P_MLB_1_TO_3_BRANCH", modelReadyAnchors.proOutcome.SIGNED_MLB_1_TO_3, "probability", "Signed-player pro outcome branch", "READY_BASELINE", "Weighted modern signed-cohort terminal probability."],
+    ["P_REGULAR_BRANCH", modelReadyAnchors.proOutcome.SIGNED_MLB_3PLUS, "probability", "Signed-player pro outcome branch", "READY_BASELINE", "Weighted modern signed-cohort terminal probability."],
+    ["P_SUPERSTAR_BRANCH", modelReadyAnchors.proOutcome.SIGNED_MLB_SUPERSTAR, "probability", "Signed-player pro outcome branch", "READY_BASELINE", "Weighted modern signed-cohort terminal probability."],
   ];
-  table(sheet, "A19:F31", [["Anchor", "Selected value", "Unit", "Source / derivation", "Data flag", "Notes"], ...anchorRows]);
-  sheet.getRange("B20:B21").format.numberFormat = "$#,##0";
-  sheet.getRange("B22:B23").format.numberFormat = "0.0";
-  sheet.getRange("B24:B24").format.numberFormat = "$#,##0";
-  sheet.getRange("B25:B31").format.numberFormat = "0.0000%";
-  anchorRows.forEach((row, index) => defineName(row[0], "Model", `B${20 + index}`, `Model anchor: ${row[3]}`));
+  const anchorHeaderRow = 19;
+  const anchorDataStart = anchorHeaderRow + 1;
+  const anchorDataEnd = anchorHeaderRow + anchorRows.length;
+  table(sheet, `A${anchorHeaderRow}:F${anchorDataEnd}`, [["Anchor", "Selected value", "Unit", "Source / derivation", "Data flag", "Notes"], ...anchorRows]);
+  sheet.getRange(`B${anchorDataStart}:B${anchorDataStart + 1}`).format.numberFormat = "$#,##0";
+  sheet.getRange(`B${anchorDataStart + 2}:B${anchorDataStart + 10}`).format.numberFormat = "0.000";
+  sheet.getRange(`B${anchorDataStart + 11}:B${anchorDataStart + 11}`).format.numberFormat = "0.0000%";
+  sheet.getRange(`B${anchorDataStart + 12}:B${anchorDataStart + 12}`).format.numberFormat = "$#,##0";
+  sheet.getRange(`B${anchorDataStart + 13}:B${anchorDataEnd}`).format.numberFormat = "0.0000%";
+  anchorRows.forEach((row, index) => defineName(row[0], "Model", `B${anchorDataStart + index}`, `Model anchor: ${row[3]}`));
 
-  section(sheet, "A34:F34", "Pathway probability summary");
+  const summaryStart = anchorDataEnd + 4;
+  section(sheet, `A${summaryStart}:F${summaryStart}`, "Pathway probability summary");
   const summaryRows = [
     ["P_EXIT_AFTER_HS_PROXY", formula("(1-P_DIRECT_HS_DRAFT)*(1-P_HS_TO_NCAA)"), "probability", "Exit after high school", "READY_BASELINE"],
     ["P_NCAA_ANY_PROXY", formula("(1-P_DIRECT_HS_DRAFT)*P_HS_TO_NCAA"), "probability", "Any NCAA path after no direct draft", "READY_BASELINE"],
@@ -487,16 +572,21 @@ function buildModel() {
     ["P_REACH_MLB_STARTING_PLAYER_PROXY", formula("P_SIGNED_PROXY*P_REACH_MLB_PROXY"), "probability", "Starting player reaches MLB proxy", "READY_BASELINE_PROXY"],
     ["P_MLB_3PLUS_STARTING_PLAYER_PROXY", formula("P_SIGNED_PROXY*P_MLB_3PLUS_PROXY"), "probability", "Starting player MLB 3+ years proxy", "READY_BASELINE_PROXY"],
   ];
-  table(sheet, "A36:E43", [["Metric", "Value", "Unit", "Definition", "Status"], ...summaryRows]);
-  sheet.getRange("B37:B43").format.numberFormat = "0.0000%";
-  summaryRows.forEach((row, index) => defineName(row[0], "Model", `B${37 + index}`, `Model summary metric: ${row[3]}`));
+  const summaryHeaderRow = summaryStart + 2;
+  const summaryDataStart = summaryHeaderRow + 1;
+  const summaryDataEnd = summaryHeaderRow + summaryRows.length;
+  table(sheet, `A${summaryHeaderRow}:E${summaryDataEnd}`, [["Metric", "Value", "Unit", "Definition", "Status"], ...summaryRows]);
+  sheet.getRange(`B${summaryDataStart}:B${summaryDataEnd}`).format.numberFormat = "0.0000%";
+  summaryRows.forEach((row, index) => defineName(row[0], "Model", `B${summaryDataStart + index}`, `Model summary metric: ${row[3]}`));
 
-  section(sheet, "A46:K46", "Terminal path audit");
+  const terminalSectionRow = summaryDataEnd + 3;
+  section(sheet, `A${terminalSectionRow}:K${terminalSectionRow}`, "Terminal path audit");
   const terminalHeader = ["Path ID", "Path label", "Terminal state", "Path probability", "NIL earnings", "Signing bonus", "MiLB earnings", "MLB earnings", "Total payoff", "EV contribution", "Data flag"];
-  writeMatrix(sheet, 48, 1, [terminalHeader]);
-  header(sheet, "A48:K48");
-  const pathRows = terminalPathRows();
-  const firstPathRow = 49;
+  const terminalHeaderRow = terminalSectionRow + 2;
+  writeMatrix(sheet, terminalHeaderRow, 1, [terminalHeader]);
+  header(sheet, `A${terminalHeaderRow}:K${terminalHeaderRow}`);
+  const firstPathRow = terminalHeaderRow + 1;
+  const pathRows = terminalPathRows(firstPathRow);
   writeMatrix(sheet, firstPathRow, 1, pathRows);
   body(sheet, a1(firstPathRow, 1, pathRows.length, terminalHeader.length));
   const lastPathRow = firstPathRow + pathRows.length - 1;
@@ -539,6 +629,7 @@ function buildModel() {
     evRange: `Model!${evRange}`,
     expectedPayoffCell: `Model!C${auditStart + 4}`,
     pathSumCell: `Model!C${auditStart + 3}`,
+    anchorFlagRange: `Model!E${anchorDataStart}:E${anchorDataEnd}`,
   };
 }
 
@@ -563,6 +654,7 @@ function buildTreeInterface(modelRefs) {
     ["Drafted", "Unsigned", "1-P_DRAFTED_SIGNED", "NIL if NCAA NIL branch else 0", "Terminal drafted unsigned branch."],
     ["Signed pro", "MiLB only", "P_MILB_ONLY_BRANCH", "SIGNED_MILB_ONLY payoff", "Conditional signed-player pro outcome."],
     ["Signed pro", "MLB cup of coffee", "P_CUP_BRANCH", "SIGNED_MLB_CUP payoff", "Conditional signed-player pro outcome."],
+    ["Signed pro", "MLB 1-3 seasons", "P_MLB_1_TO_3_BRANCH", "SIGNED_MLB_1_TO_3 payoff", "Conditional signed-player pro outcome."],
     ["Signed pro", "MLB 3+ seasons", "P_REGULAR_BRANCH", "SIGNED_MLB_3PLUS payoff", "Conditional signed-player pro outcome."],
     ["Signed pro", "Superstar/top-tail", "P_SUPERSTAR_BRANCH", "SIGNED_MLB_SUPERSTAR payoff", "Conditional signed-player pro outcome."],
   ];
@@ -574,7 +666,7 @@ function buildTreeInterface(modelRefs) {
     ["Audit item", "Workbook reference", "Formula", "Value", "Expected", "Status"],
     ["Terminal path sum", modelRefs.pathSumCell, formula("PATH_PROB_SUM"), formula("PATH_PROB_SUM"), "1.000000", formula(`IF(ABS(D${auditStart + 3}-1)<0.000001,"PASS","FAIL")`)],
     ["Expected gross payoff", modelRefs.expectedPayoffCell, formula("EXPECTED_GROSS_PAYOFF"), formula("EXPECTED_GROSS_PAYOFF"), ">= 0", formula(`IF(D${auditStart + 4}>=0,"PASS","FAIL")`)],
-    ["Pro branch sum", "Model anchors", formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), "1.000000", formula(`IF(ABS(D${auditStart + 5}-1)<0.000001,"PASS","FAIL")`)],
+    ["Pro branch sum", "Model anchors", formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_MLB_1_TO_3_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_MLB_1_TO_3_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), "1.000000", formula(`IF(ABS(D${auditStart + 5}-1)<0.000001,"PASS","FAIL")`)],
     ["Direct branch sum", "Start node", formula("P_DIRECT_HS_DRAFT+(1-P_DIRECT_HS_DRAFT)"), formula("P_DIRECT_HS_DRAFT+(1-P_DIRECT_HS_DRAFT)"), "1.000000", formula(`IF(ABS(D${auditStart + 6}-1)<0.000001,"PASS","FAIL")`)],
     ["NCAA branch sum", "No direct HS draft node", formula("P_HS_TO_NCAA+(1-P_HS_TO_NCAA)"), formula("P_HS_TO_NCAA+(1-P_HS_TO_NCAA)"), "1.000000", formula(`IF(ABS(D${auditStart + 7}-1)<0.000001,"PASS","FAIL")`)],
   ]);
@@ -599,7 +691,7 @@ function buildDecisionTree() {
     [3, "Material NIL if NCAA?", "Yes / No", "Tree Interface rows 13:14"],
     [4, "Drafted by MLB?", "Yes / No", "Tree Interface rows 15:16"],
     [5, "Signs professional contract?", "Yes / No", "Tree Interface rows 17:18"],
-    [6, "Professional outcome", "MiLB only / cup / 3+ / superstar", "Tree Interface rows 19:22"],
+    [6, "Professional outcome", "MiLB only / cup / 1-3 / 3+ / superstar", "Tree Interface rows 19:23"],
     [7, "Terminal payoff", "NIL + bonus + MiLB + MLB", "Model terminal path audit"],
   ]);
   width(sheet, [["A:A", 90], ["B:B", 260], ["C:C", 320], ["D:D", 320], ["E:H", 130]]);
@@ -638,17 +730,17 @@ function buildSummaryAndNarrative(modelRefs) {
     ["Terminal path probability sum", formula("PATH_PROB_SUM"), "Must equal 1", "CHECK"],
     ["Probability drafted proxy", formula("P_EVER_DRAFTED_PROXY"), "Direct or NCAA draft route", "SKELETON_BASELINE"],
     ["Probability signed proxy", formula("P_SIGNED_PROXY"), "Drafted and signs route", "SKELETON_BASELINE"],
-    ["Probability reaches MLB proxy", formula("P_REACH_MLB_STARTING_PLAYER_PROXY"), "Signed times Karcher MLB reach proxy", "SKELETON_BASELINE"],
-    ["Probability MLB 3+ proxy", formula("P_MLB_3PLUS_STARTING_PLAYER_PROXY"), "Signed times Karcher MLB 3+ proxy", "SKELETON_BASELINE"],
+    ["Probability reaches MLB proxy", formula("P_REACH_MLB_STARTING_PLAYER_PROXY"), "Signed times modern signed-cohort MLB reach probability", "SKELETON_BASELINE"],
+    ["Probability MLB 3+ proxy", formula("P_MLB_3PLUS_STARTING_PLAYER_PROXY"), "Signed times modern signed-cohort MLB 3+ or superstar probability", "SKELETON_BASELINE"],
   ]);
   sheet.getRange("B6:B6").format.numberFormat = "$#,##0";
   sheet.getRange("B7:B11").format.numberFormat = "0.0000%";
   section(sheet, "A14:H14", "Narrative interpretation");
   noteBlock(sheet, "A16:H20", [
     "Baseline read",
-    "The current skeleton should be interpreted as a transparent structure and first-pass expected-value proxy. It is not a final empirical baseball earnings distribution.",
+    "The current skeleton is now wired to model-ready baseline inputs for modern signing, signed-cohort MLB outcomes, AP salary distribution, actual signing bonuses, salary escalation, career length, superstar tail, and Chadwick MiLB duration proxy.",
     "Main caveat",
-    "The expected value will be sensitive to rare MLB and superstar outcomes. The median is expected to remain zero or near zero because most high school participants exit before paid baseball earnings.",
+    "The expected value remains sensitive to rare MLB and superstar outcomes. NIL is off in the core pathway and remains sensitivity-only until licensed, FOIA, or explicitly public player-level baseball amounts are acquired.",
   ]);
   width(sheet, [["A:A", 230], ["B:B", 180], ["C:C", 450], ["D:D", 180], ["E:H", 120]]);
 }
@@ -659,14 +751,14 @@ function buildRecommendations() {
   section(sheet, "A3:E3", "Data improvement priorities");
   table(sheet, `A5:E${5 + unresolvedDataGaps.length}`, [
     ["Priority", "Data upgrade", "Why it matters", "Recommended source/action", "Status"],
-    [1, "Empirical MLB player-level salary distribution", "Needed for full salary skew and top-tail distribution", "Add current player-level salary dataset or validated Lahman/current hybrid", "TODO_DATA_UPGRADE"],
-    [2, "Actual signing bonuses by pick/player", "Slot values are proxies, not actual paid bonuses", "Import 2025 bonus tracker with pick number and source", "TODO_DATA_UPGRADE"],
-    [3, "Full 2025 draft pick-level dataset", "Needed for source-specific round/pick probabilities", "Import pick number, source, school type, signed status, bonus", "TODO_DATA_UPGRADE"],
-    [4, "MiLB career duration and level progression", "Annual salary ranges do not define career earnings", "Add expected years by level and attrition distribution", "TODO_DATA_UPGRADE"],
-    [5, "Baseball-specific NIL distribution", "All-sport NIL proxy is weak", "Use baseball-specific deal data if available; otherwise scenario bands", "TODO_DATA_UPGRADE"],
+    [1, "MiLB level progression", "Directly improves payoff timing and level-specific salary modeling", "Use licensed TBC MiLB Stats History or a full cached MLB Stats API build; keep output as level-season proxy", "TODO_DATA_UPGRADE"],
+    [2, "Pitcher / position-player splits", "Production probabilities and career length may differ materially by role", "Use Retrosheet role validation to create reviewed split tables before changing production anchors", "TODO_DATA_UPGRADE"],
+    [3, "Direct high-school denominator refinement", "Current numerator is now source-specific, but denominator still uses total NFHS participants divided by four", "Acquire grade-level/senior baseball participant counts from NFHS or state associations", "TODO_DATA_UPGRADE"],
+    [4, "2025 draftee bio/status enrichment", "Improves documentation and source audit, but not mature outcomes", "Import as enrichment only; do not use current 2025 status as outcome evidence", "TODO_DATA_UPGRADE"],
+    [5, "Player-level baseball NIL actuals", "Could affect NCAA payoff branch if reliable amounts exist", "Defer unless licensed, FOIA, or explicitly public baseball player-level amounts are acquired", "TODO_DATA_UPGRADE"],
     [6, "Domestic-origin college adjustment", "Needed for stricter U.S. high-school-origin framing", "Estimate foreign-origin NCAA/player share or document exclusion limit", "TODO_DATA_UPGRADE"],
-    [7, "Non-NCAA pathway treatment", "JUCO, NAIA, UDFAs may matter for completeness", "Add explicit scenario branch or document excluded scope", "TODO_DATA_UPGRADE"],
-    [8, "MLB career length distribution including pitchers", "Career earnings depend on years as well as salary", "Add current all-player career duration source", "TODO_DATA_UPGRADE"],
+    [7, "Non-NCAA pathway treatment", "JUCO, NAIA, UDFAs may matter for completeness", "Defer to a later scenario branch unless deliverable requires pathway completeness", "TODO_DATA_UPGRADE"],
+    [8, "Complete MLB career earnings below top 100", "Would improve full salary/payoff distribution below superstar tail", "Extend career earnings distribution beyond Spotrac top-100 when a defensible source exists", "TODO_DATA_UPGRADE"],
   ]);
   width(sheet, [["A:A", 90], ["B:B", 270], ["C:D", 360], ["E:E", 180]]);
 }
@@ -687,11 +779,11 @@ function buildChecks(modelRefs) {
     ["NCAA branch sum", "Event node", formula("P_HS_TO_NCAA+(1-P_HS_TO_NCAA)"), formula(`IF(ABS(C10-1)<0.000001,"PASS","FAIL")`), "", "No direct draft node"],
     ["NCAA draft branch sum", "Event node", formula("P_NCAA_TO_DRAFT+(1-P_NCAA_TO_DRAFT)"), formula(`IF(ABS(C11-1)<0.000001,"PASS","FAIL")`), "", "NCAA path node"],
     ["Signing branch sum", "Event node", formula("P_DRAFTED_SIGNED+(1-P_DRAFTED_SIGNED)"), formula(`IF(ABS(C12-1)<0.000001,"PASS","FAIL")`), "", "Drafted node"],
-    ["Pro outcome branch sum", "Event node", formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), formula(`IF(ABS(C13-1)<0.000001,"PASS","FAIL")`), "", "Signed pro node"],
+    ["Pro outcome branch sum", "Event node", formula("P_MILB_ONLY_BRANCH+P_CUP_BRANCH+P_MLB_1_TO_3_BRANCH+P_REGULAR_BRANCH+P_SUPERSTAR_BRANCH"), formula(`IF(ABS(C13-1)<0.000001,"PASS","FAIL")`), "", "Signed pro node"],
     ["Terminal path probability sum", "Mutually exclusive paths", formula("PATH_PROB_SUM"), formula(`IF(ABS(C14-1)<0.000001,"PASS","FAIL")`), "", "Model terminal path audit"],
     ["Terminal payoff non-negative", "Payoff sanity", formula(`MIN(Model!I${pathStart}:I${pathEnd})>=0`), formula(`IF(C15,"PASS","FAIL")`), "", "Gross upside cannot be negative in MVP"],
     ["Expected payoff non-negative", "Payoff sanity", formula("EXPECTED_GROSS_PAYOFF>=0"), formula(`IF(C16,"PASS","FAIL")`), "", "EV proxy"],
-    ["TODO data upgrades visible", "Data quality", formula(`COUNTIF('Stochastic Inputs'!I${stochasticStart}:I${stochasticEnd},"TODO_DATA_UPGRADE")+COUNTIF(Model!E20:E31,"TODO_DATA_UPGRADE")`), formula(`IF(C17>0,"PASS","FAIL")`), "", "Weak inputs must remain flagged"],
+    ["TODO data upgrades visible", "Data quality", formula(`COUNTIF('Stochastic Inputs'!I${stochasticStart}:I${stochasticEnd},"TODO_DATA_UPGRADE")+COUNTIF(${modelRefs.anchorFlagRange},"TODO_DATA_UPGRADE")+COUNTIF(${modelRefs.anchorFlagRange},"READY_WITH_LIMITATIONS")`), formula(`IF(C17>0,"PASS","FAIL")`), "", "Weak or limited inputs must remain flagged"],
     ["Source register loaded", "Source completeness", sources.length, formula(`IF(C18>0,"PASS","FAIL")`), "", "Data tab source_register import"],
   ];
   table(sheet, `A5:F${5 + checkRows.length}`, [["Check", "Category", "Observed / formula", "Status", "Reviewer sign-off", "Notes"], ...checkRows]);
@@ -699,10 +791,10 @@ function buildChecks(modelRefs) {
   width(sheet, [["A:A", 250], ["B:B", 180], ["C:C", 420], ["D:E", 130], ["F:F", 380]]);
 }
 
-function terminalPathRows() {
+function terminalPathRows(firstPathRow = 49) {
   const rows = [];
   const push = (label, terminal, probability, nil, bonus, milb, mlb, flag) => {
-    const rowIndex = 49 + rows.length;
+    const rowIndex = firstPathRow + rows.length;
     rows.push([
       rows.length + 1,
       label,
@@ -731,15 +823,21 @@ function terminalPathRows() {
     ["NCAA NIL signed", "(1-P_DIRECT_HS_DRAFT)*P_HS_TO_NCAA*P_NIL_ANY_NCAA_BASEBALL*P_NCAA_TO_DRAFT*P_DRAFTED_SIGNED", "NIL_AMOUNT_IF_ANY", "TODO_DATA_UPGRADE"],
   ];
   const outcomes = [
-    ["MiLB only", "SIGNED_MILB_ONLY", "P_MILB_ONLY_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_CAREER_YEARS_PROXY", "0", "TODO_DATA_UPGRADE"],
-    ["MLB cup of coffee", "SIGNED_MLB_CUP", "P_CUP_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_CAREER_YEARS_PROXY", "MLB_MIN_SALARY", "TODO_DATA_UPGRADE"],
-    ["MLB 3+ seasons", "SIGNED_MLB_3PLUS", "P_REGULAR_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_CAREER_YEARS_PROXY", "MLB_MEDIAN_SALARY*MLB_REGULAR_CAREER_YEARS_PROXY", "TODO_DATA_UPGRADE"],
-    ["Superstar/top-tail MLB", "SIGNED_MLB_SUPERSTAR", "P_SUPERSTAR_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_CAREER_YEARS_PROXY", "SUPERSTAR_CAREER_SALARY_PROXY", "TODO_DATA_UPGRADE"],
+    ["MiLB only", "SIGNED_MILB_ONLY", "P_MILB_ONLY_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_YEARS_SIGNED_MILB_ONLY", "0", "READY_WITH_LIMITATIONS"],
+    ["MLB cup of coffee", "SIGNED_MLB_CUP", "P_CUP_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_YEARS_SIGNED_MLB_CUP", "MLB_MIN_SALARY*MLB_CAREER_YEARS_CUP", "READY_WITH_LIMITATIONS"],
+    ["MLB 1-3 seasons", "SIGNED_MLB_1_TO_3", "P_MLB_1_TO_3_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_YEARS_SIGNED_MLB_1_TO_3", "MLB_MEDIAN_SALARY*MLB_CAREER_YEARS_1_TO_3", "READY_BASELINE"],
+    ["MLB 3+ seasons", "SIGNED_MLB_3PLUS", "P_REGULAR_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_YEARS_SIGNED_MLB_3PLUS", "MLB_MEDIAN_SALARY*MLB_CAREER_YEARS_3PLUS", "READY_BASELINE"],
+    ["Superstar/top-tail MLB", "SIGNED_MLB_SUPERSTAR", "P_SUPERSTAR_BRANCH", "SIGNING_BONUS_PROXY", "MILB_ANNUAL_SALARY_PROXY*MILB_YEARS_SIGNED_MLB_SUPERSTAR", "SUPERSTAR_CAREER_SALARY_PROXY", "READY_WITH_LIMITATIONS"],
   ];
 
   for (const [sourceLabel, sourceProb, nilFormula, sourceFlag] of sourcesForSigned) {
     for (const [outcomeLabel, terminal, outcomeProb, bonus, milb, mlb, outcomeFlag] of outcomes) {
-      const flag = sourceFlag === "TODO_DATA_UPGRADE" || outcomeFlag === "TODO_DATA_UPGRADE" ? "TODO_DATA_UPGRADE" : "READY_BASELINE";
+      const flag =
+        sourceFlag === "TODO_DATA_UPGRADE" || outcomeFlag === "TODO_DATA_UPGRADE"
+          ? "TODO_DATA_UPGRADE"
+          : sourceFlag === "READY_WITH_LIMITATIONS" || outcomeFlag === "READY_WITH_LIMITATIONS"
+            ? "READY_WITH_LIMITATIONS"
+            : "READY_BASELINE";
       push(`${sourceLabel}: ${outcomeLabel}`, terminal, `(${sourceProb})*${outcomeProb}`, nilFormula, bonus, milb, mlb, flag);
     }
   }
@@ -810,14 +908,14 @@ async function renderVisualChecks() {
     "Narrative and Question": "A1:H20",
     POOCs: "A1:D16",
     "Technical Documentation": "A1:D26",
-    Data: "A1:J45",
+    Data: "A1:J70",
     "Model Card": "A1:D16",
     Controls: "A1:D19",
     "Deterministic Inputs": "A1:J24",
     "Stochastic Inputs": "A1:J15",
-    Model: "A1:K78",
+    Model: "A1:K105",
     Outputs: "A1:E20",
-    "Tree Interface": "A1:F32",
+    "Tree Interface": "A1:F36",
     "Decision Tree": "A1:D22",
     Visuals: "A1:I58",
     "Summary and Narrative": "A1:H21",
@@ -835,9 +933,9 @@ async function writeLogs() {
   const importLog = [
     "# Data Import Log",
     "",
-    "| file | rows_imported | columns_imported | table_name | workbook_range |",
-    "|---|---:|---:|---|---|",
-    ...dataImportRecords.map((record) => `| ${record.file} | ${record.rows} | ${record.columns} | ${record.tableName} | ${record.range} |`),
+    "| source_group | file | rows_imported | columns_imported | table_name | workbook_range | source_path |",
+    "|---|---|---:|---:|---|---|---|",
+    ...dataImportRecords.map((record) => `| ${record.sourceGroup} | ${record.file} | ${record.rows} | ${record.columns} | ${record.tableName} | ${record.range} | ${record.sourcePath} |`),
     "",
   ].join("\n");
   await fs.writeFile(path.join(logDir, "data_import_log.md"), importLog, "utf8");
@@ -895,6 +993,208 @@ async function loadArtifactTool() {
     }
     throw new Error("Could not resolve @oai/artifact-tool. Set CODEX_NODE_MODULES to the bundled node_modules path.");
   }
+}
+
+async function loadCsvEntries(files, baseDir, sourceGroup) {
+  const entries = [];
+  for (const file of files) {
+    const fullPath = path.join(baseDir, file);
+    const text = await fs.readFile(fullPath, "utf8");
+    entries.push({
+      sourceGroup,
+      file,
+      fullPath,
+      parsed: parseCsv(text),
+    });
+  }
+  return entries;
+}
+
+function modelRows(file) {
+  return modelReadyData[file]?.rows ?? [];
+}
+
+function seedStochasticRow(parameterId) {
+  return seedStochasticRows.find((row) => row.parameter_id === parameterId) ?? {};
+}
+
+function directHsDraftSupport() {
+  const rates = modelRows("direct_hs_draft_rate_inputs.csv")
+    .map((row) => toNumber(row.direct_hs_draft_rate))
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  if (rates.length < 2) return null;
+  return {
+    low: rates[0],
+    mode: medianSorted(rates),
+    high: rates[rates.length - 1],
+    note: "2021-2025 MLB Stats API numerator window; selected value remains 2025 baseline.",
+  };
+}
+
+function medianSorted(values) {
+  const midpoint = Math.floor(values.length / 2);
+  if (values.length % 2) return values[midpoint];
+  return (values[midpoint - 1] + values[midpoint]) / 2;
+}
+
+function buildWorkbookStochasticRows() {
+  const transitionMap = {
+    P_DIRECT_HS_DRAFT: ["direct_hs_draft", "yes", "Annual direct high-school draft probability from model-ready transitions."],
+    P_HS_TO_NCAA: ["hs_to_ncaa_after_no_direct", "yes", "NCAA baseball transition from model-ready transitions."],
+    P_NCAA_TO_DRAFT: ["ncaa_to_draft", "yes", "NCAA draft transition from model-ready transitions."],
+    P_DRAFTED_SIGNED: ["drafted_to_signed", "yes", "Modern signed-status rate from model-ready transitions."],
+  };
+  const rows = Object.entries(transitionMap).map(([parameterId, [nodeId, branchId, modelNote]]) => {
+    const seedRow = seedStochasticRow(parameterId);
+    const selected = transitionProbability(nodeId, branchId);
+    const directSupport = parameterId === "P_DIRECT_HS_DRAFT" ? directHsDraftSupport() : null;
+    const low = directSupport?.low ?? (Number.isFinite(toNumber(seedRow.low)) ? toNumber(seedRow.low) : selected);
+    const high = directSupport?.high ?? (Number.isFinite(toNumber(seedRow.high)) ? toNumber(seedRow.high) : selected);
+    const mode = directSupport?.mode ?? selected;
+    const notes = `${modelNote} ${directSupport?.note ?? ""} ${seedRow.notes ?? ""}`.trim();
+    return {
+      parameter_id: parameterId,
+      description: seedRow.description ?? parameterId,
+      base_value: String(selected),
+      low: String(low),
+      mode: String(mode),
+      high: String(high),
+      suggested_atrisk_formula: `RiskPert(${formatRiskNumber(low)},${formatRiskNumber(mode)},${formatRiskNumber(high)})`,
+      notes,
+      data_quality_flag: parameterId === "P_DIRECT_HS_DRAFT" ? "TODO_DATA_UPGRADE" : "READY_BASELINE",
+    };
+  });
+
+  const nil = nilSelectedScenario();
+  rows.push(
+    {
+      parameter_id: "P_NIL_ANY_NCAA_BASEBALL",
+      description: "NCAA baseball player earns material NIL",
+      base_value: String(numberOrZero(nil.p_nil_deal)),
+      low: "0",
+      mode: String(numberOrZero(nil.p_nil_deal)),
+      high: "0",
+      suggested_atrisk_formula: "RiskPert(0,0,0)",
+      notes: "nil_off selected for core model. Low/central/high NIL sensitivities remain imported in outputs/model_ready/nil_scenario_inputs.csv.",
+      data_quality_flag: "NIL_OFF_BASELINE",
+    },
+    {
+      parameter_id: "NIL_AMOUNT_IF_ANY",
+      description: "Gross NIL amount conditional on material NIL event",
+      base_value: String(numberOrZero(nil.amount_mode)),
+      low: "0",
+      mode: String(numberOrZero(nil.amount_mode)),
+      high: "0",
+      suggested_atrisk_formula: "RiskPert(0,0,0)",
+      notes: "nil_off selected for core model. Player-level baseball NIL actuals remain upgrade-gated.",
+      data_quality_flag: "NIL_OFF_BASELINE",
+    },
+  );
+  return rows;
+}
+
+function buildModelReadyAnchors() {
+  const proOutcome = aggregateProOutcomeProbabilities();
+  const reachMlbProxy =
+    numberOrZero(proOutcome.SIGNED_MLB_CUP) +
+    numberOrZero(proOutcome.SIGNED_MLB_1_TO_3) +
+    numberOrZero(proOutcome.SIGNED_MLB_3PLUS) +
+    numberOrZero(proOutcome.SIGNED_MLB_SUPERSTAR);
+  const mlb3PlusProxy = numberOrZero(proOutcome.SIGNED_MLB_3PLUS) + numberOrZero(proOutcome.SIGNED_MLB_SUPERSTAR);
+  return {
+    signingBonusProxy: weightedMean(modelRows("signing_bonus_distribution.csv"), "mean", "actual_bonus_count"),
+    milbAnnualSalaryProxy: average(
+      modelRows("milb_payoff_inputs.csv")
+        .filter((row) => row.input_kind === "annual_salary_by_level")
+        .map((row) => toNumber(row.mode))
+        .filter(Number.isFinite),
+    ),
+    milbDuration: {
+      SIGNED_MILB_ONLY: stateMode("milb_payoff_inputs.csv", "terminal_state", "SIGNED_MILB_ONLY", (row) => row.input_kind === "duration_by_terminal_state"),
+      SIGNED_MLB_CUP: stateMode("milb_payoff_inputs.csv", "terminal_state", "SIGNED_MLB_CUP", (row) => row.input_kind === "duration_by_terminal_state"),
+      SIGNED_MLB_1_TO_3: stateMode("milb_payoff_inputs.csv", "terminal_state", "SIGNED_MLB_1_TO_3", (row) => row.input_kind === "duration_by_terminal_state"),
+      SIGNED_MLB_3PLUS: stateMode("milb_payoff_inputs.csv", "terminal_state", "SIGNED_MLB_3PLUS", (row) => row.input_kind === "duration_by_terminal_state"),
+      SIGNED_MLB_SUPERSTAR: stateMode("milb_payoff_inputs.csv", "terminal_state", "SIGNED_MLB_SUPERSTAR", (row) => row.input_kind === "duration_by_terminal_state"),
+    },
+    careerLength: {
+      SIGNED_MLB_CUP: stateMode("career_length_distribution.csv", "terminal_state", "SIGNED_MLB_CUP"),
+      SIGNED_MLB_1_TO_3: stateMode("career_length_distribution.csv", "terminal_state", "SIGNED_MLB_1_TO_3"),
+      SIGNED_MLB_3PLUS: stateMode("career_length_distribution.csv", "terminal_state", "SIGNED_MLB_3PLUS"),
+      SIGNED_MLB_SUPERSTAR: stateMode("career_length_distribution.csv", "terminal_state", "SIGNED_MLB_SUPERSTAR"),
+    },
+    salaryEscalationMode: numberOrZero(modelRows("salary_escalation_inputs.csv")[0]?.mode),
+    superstarCareerEarnings: numberOrZero(
+      modelRows("superstar_tail_inputs.csv").find((row) => row.metric === "superstar_career_earnings_distribution")?.mode,
+    ),
+    proOutcome,
+    reachMlbProxy,
+    mlb3PlusProxy,
+  };
+}
+
+function transitionProbability(nodeId, branchId) {
+  const row = modelRows("transition_probabilities.csv").find((candidate) => candidate.node_id === nodeId && candidate.branch_id === branchId);
+  const value = toNumber(row?.probability);
+  if (!Number.isFinite(value)) throw new Error(`Missing model-ready transition probability for ${nodeId}/${branchId}`);
+  return value;
+}
+
+function nilSelectedScenario() {
+  return modelRows("nil_scenario_inputs.csv").find((row) => row.record_id === "nil_off" || row.scenario === "off") ?? {};
+}
+
+function aggregateProOutcomeProbabilities() {
+  const rows = modelRows("drafted_to_mlb_probability.csv").filter(
+    (row) => row.source_type === "all_sources" && row.position_group === "all",
+  );
+  const states = ["SIGNED_MILB_ONLY", "SIGNED_MLB_CUP", "SIGNED_MLB_1_TO_3", "SIGNED_MLB_3PLUS", "SIGNED_MLB_SUPERSTAR"];
+  const denominatorByBucket = new Map();
+  for (const row of rows) {
+    const count = toNumber(row.signed_count);
+    if (Number.isFinite(count) && !denominatorByBucket.has(row.round_bucket)) {
+      denominatorByBucket.set(row.round_bucket, count);
+    }
+  }
+  const denominator = [...denominatorByBucket.values()].reduce((sum, value) => sum + value, 0);
+  if (!denominator) throw new Error("Cannot aggregate drafted_to_mlb_probability.csv because signed_count denominator is zero.");
+
+  const result = {};
+  for (const state of states) {
+    const numerator = rows
+      .filter((row) => row.terminal_state === state)
+      .reduce((sum, row) => sum + numberOrZero(row.probability) * numberOrZero(row.signed_count), 0);
+    result[state] = numerator / denominator;
+  }
+  return result;
+}
+
+function stateMode(file, field, value, predicate = () => true) {
+  const row = modelRows(file).find((candidate) => candidate[field] === value && predicate(candidate));
+  return numberOrZero(row?.mode);
+}
+
+function weightedMean(rows, valueField, weightField) {
+  let numerator = 0;
+  let denominator = 0;
+  for (const row of rows) {
+    const value = toNumber(row[valueField]);
+    const weight = toNumber(row[weightField]);
+    if (Number.isFinite(value) && Number.isFinite(weight) && weight > 0) {
+      numerator += value * weight;
+      denominator += weight;
+    }
+  }
+  return denominator ? numerator / denominator : 0;
+}
+
+function numberOrZero(value) {
+  const number = toNumber(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function formatRiskNumber(value) {
+  return Number(value).toPrecision(8).replace(/\.?0+$/u, "");
 }
 
 function parseCsv(text) {
@@ -966,6 +1266,7 @@ function average(values) {
 }
 
 function stochasticFlag(row) {
+  if (row.data_quality_flag) return row.data_quality_flag;
   const text = `${row.parameter_id || ""} ${row.notes || ""}`.toLowerCase();
   if (text.includes("nil") || text.includes("placeholder") || text.includes("weak") || row.base_value === "") return "TODO_DATA_UPGRADE";
   return "READY_BASELINE";
@@ -973,6 +1274,18 @@ function stochasticFlag(row) {
 
 function tableNameFor(file) {
   return `tbl_${file.replace(/\.csv$/i, "").replace(/[^A-Za-z0-9_]/g, "_")}`.slice(0, 250);
+}
+
+function tableNameForImport(entry) {
+  return tableNameFor(`${entry.sourceGroup}_${entry.file}`);
+}
+
+function shouldEmbedDataTable(entry) {
+  return entry.sourceGroup === "seed" || embeddedModelReadyCsvFiles.has(entry.file);
+}
+
+function relativePath(fullPath) {
+  return path.relative(projectRoot, fullPath).replace(/\\/g, "/");
 }
 
 function sanitizeFilePart(text) {

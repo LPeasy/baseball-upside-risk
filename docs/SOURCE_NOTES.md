@@ -12,7 +12,21 @@ Used through the NCAA/NFHS high school baseball participant anchor. The target p
 
 ## Baseball Cube 2025 MLB Draft summary
 
-Used for 615 total picks, 123 high school players, 491 college players, 576 signed players, and 39 unsigned players. Detailed pick-level exports, slot values, and bonus fields may be unavailable or premium-locked, so pick-level rows are not fabricated.
+Used for 615 total picks, 123 high school players, 491 college players, 576 signed players, and 39 unsigned players. After the MLB Stats API direct-HS upgrade, the 615 total picks and 123 high-school players remain the 2025 cross-check anchors for the Stats API numerator. Detailed pick-level exports, slot values, and bonus fields may be unavailable or premium-locked, so pick-level rows are not fabricated.
+
+## MLB Stats API draft window for direct-HS numerator
+
+The opt-in command
+
+```bash
+python -m baseball_upside.acquire --acquire-mlb-stats-api-draft-window
+```
+
+fetches exactly `https://statsapi.mlb.com/api/v1/draft/{year}` for each year from 2021 through 2025, writes raw JSON under `data/raw/source_artifacts/mlb_stats_api_draft/`, and normalizes the pick rows to `data/raw/manual_extracts/mlb_stats_api_draft_source_2021_2025.csv`.
+
+The normalizer treats `school.schoolClass` values beginning with `HS` as high-school picks and separately counts `HS SR` and `HS JR`. The model-ready table `outputs/model_ready/direct_hs_draft_rate_inputs.csv` keeps one row per draft year. The selected baseline remains 2025: `hs_picks / (HS_BASEBALL_PARTICIPANTS_2024_25 / 4)`. Low/mode/high stochastic support in the workbook comes from the 2021-2025 minimum, median, and maximum direct-HS rates.
+
+NFHS remains the denominator source through the NCAA/NFHS high-school participant anchor. The remaining upgrade is explicit: Acquire grade-level/senior baseball participant counts from NFHS or state associations.
 
 ## Spotrac 2025 MLB Draft Tracker PDF
 
@@ -24,7 +38,7 @@ Spotrac is now the preferred pick-level identity and bonus source when the parse
 
 ## SABR/Karcher drafted-to-MLB study
 
-Used as the historical prior for signed-player MLB appearance and 3-plus-season probabilities by draft round. The extracted rounds 1-5 source/position detail tables are also used for source/position-specific early-round outcome rows. The study uses 1996-2011 drafted-and-signed players and predates the current 20-round draft structure, so modern validation remains a priority.
+Retained as the historical prior/sensitivity source for signed-player MLB appearance and 3-plus-season probabilities by draft round. The extracted rounds 1-5 source/position detail tables remain useful audit context, but source-specific Karcher rows are not mixed into the production all-source branch set. The study uses 1996-2011 drafted-and-signed players and predates the current 20-round draft structure, so production all-source rows now prefer the modern signed-cohort evidence after its gates pass.
 
 ## Public 2025 MLB Draft JSON pointer
 
@@ -50,7 +64,47 @@ The validation pipeline matches player names to SABR/Lahman `People.csv` and `Ap
 
 Validity checks pass for row count, matching ambiguity, first-round MLB rate, and round-gradient sanity. Current validity anchors: 8,531 total draft rows, 3,100 model-cohort rows for 2012-2016 rounds 1-20, 0.13% ambiguous name matches, 76.7% first-round all-drafted MLB appearance rate, and 0.964 rank correlation for the rounds 1-10 MLB appearance gradient.
 
-Important blocker: this is all-drafted validation, not signed-player validation. The public JSON does not contain historical signed/unsigned status, so these rows do not replace the SABR/Karcher signed-player probabilities. They are used to test whether the historical prior is directionally plausible and to support workbook sensitivity checks.
+Important limitation: this is all-drafted validation, not signed-player validation. The public JSON does not contain historical signed/unsigned status, so this table remains audit/sensitivity context. Production signed-player probabilities come from `drafted_to_mlb_signed_modern_validation.csv` after the separate signed-status gate passes.
+
+## Retrosheet MLB-side role validation
+
+The opt-in command
+
+```bash
+python -m baseball_upside.acquire --acquire-retrosheet
+```
+
+downloads only the allowlisted Retrosheet ZIP files `https://www.retrosheet.org/downloads/biodata.zip` and `https://retrosheet.org/downloads/allplayers.zip` into `data/raw/source_artifacts/retrosheet/`. The acquisition writes `data/raw/manual_extracts/retrosheet_zip_inventory.csv` with source URL, local file, ZIP member inventory, file sizes, checksums, and HTTP metadata when downloaded.
+
+The normalizer extracts `biofile0.csv` and `allplayers.csv` to `data/raw/manual_extracts/retrosheet_biofile0.csv` and `data/raw/manual_extracts/retrosheet_allplayers.csv`. It does not crawl Retrosheet `/boxesetc/` or `/gamelogs/` paths.
+
+The model-ready output `outputs/model_ready/retrosheet_mlb_career_role_validation_2012_2016.csv` joins mature 2012-2016 rounds 1-20 draft outcomes through Chadwick Register `key_bbref -> key_retro`, then aggregates Retrosheet team-season games into pitcher, catcher, infield, outfield, DH/pinch-role, dominant-role, and two-way indicators. It also cross-checks Retrosheet career games against the Lahman-derived career-games field.
+
+Retrosheet is MLB-only for this package. It validates MLB appearances, role splits, and bio fields; it is not a source for draft signing status, MiLB service days, exact MLB service time, salary, or NIL. Retrosheet rows carry the required attribution in metadata: the data were obtained free of charge from and are copyrighted by Retrosheet.
+
+## Historical 2012-2025 draft signing-status acquisition gate
+
+The build now writes `outputs/model_ready/historical_draft_signing_status_2012_2025.csv`, `outputs/model_ready/signing_probability_modern_by_source_round.csv`, `outputs/model_ready/drafted_to_mlb_signed_modern_validation.csv`, and `data/raw/manual_extracts/historical_draft_signing_status_2012_2025_validity_report.csv`. This table family is the explicit gate for production signed-player modern evidence. When it passes, `drafted_to_mlb_probability.csv` uses modern all-source signed-cohort rows, `signing_probability_by_source_round.csv` uses modern public current 20-round signing calibration, and SABR/Karcher is written separately as prior/sensitivity output.
+
+Preferred public path: run the Baseball-Reference cache command and let it resume from existing artifacts. The normalizer uses `draft_year + overall_pick` first and carries `signed_flag`, `signing_bonus`, and source-conflict notes when present. A licensed The Baseball Cube Amateur Baseball Draft Register extract remains the cleanest later fallback at `data/raw/manual_extracts/tbc_amateur_draft_register_2012_2025.csv` or one of the documented `data/raw/source_artifacts/tbc_*draft_register*.csv` paths.
+
+Public acquisition command:
+
+```bash
+python -m baseball_upside.acquire --acquire-draft-signing-status --source bref --start-year 2012 --end-year 2025 --bref-sleep-seconds 8 --bref-jitter-seconds 2
+```
+
+This writes raw HTML, per-round parsed CSVs, a combined CSV, and an acquisition-status CSV under `data/raw/source_artifacts/baseball_reference_draft_2012_2025/` and normalizes the public `Signed` and `Bonus` columns. It is opt-in and paced because Baseball-Reference can rate-limit aggressive requests.
+
+Targeted public fallback command for BRef `Signed=Unk` rows:
+
+```bash
+python -m baseball_upside.acquire --acquire-tbc-public-draft-signing-gaps
+```
+
+This writes public TBC draft-round HTML, parsed round CSVs, and `data/raw/source_artifacts/tbc_public_draft_round_2012_2025/tbc_public_draft_signing_status_2012_2025.csv`. The current cache resolves nine BRef unknown rows. Another public fallback is a Perfect Game signing extract at `data/raw/manual_extracts/perfect_game_draft_signings_2012_2025.csv` after public browser/ASP.NET extraction.
+
+Acceptance gates are explicit: at least `99%` signed-status coverage for all 2012-2025 draft rows, `100%` coverage for the 2012-2016 rounds 1-20 model cohort, no duplicate `draft_year + overall_pick` keys, reported source conflicts, and valid signed-conditioned branch sums. The current repo-local public acquisition passes these gates; SABR/Karcher prior rows are retained in `drafted_to_mlb_probability_sabr_karcher_prior.csv` and `signing_probability_sabr_karcher_prior.csv`.
 
 ## MLB minor league CBA ranges
 
@@ -63,6 +117,24 @@ The project now downloads the public Chadwick Register people files to `data/raw
 This replaces the prior MiLB duration scenario rows with empirical p10/median/p90 rows by terminal state. Current validity checks pass: 3,100 model-cohort rows, 87.97% unique match coverage, 2.19% ambiguous-register matches excluded, 1,863 MiLB-only matched players, minimum terminal-state count of 52, and 1.61% right-censoring for MiLB-only players.
 
 Limitations: this is a calendar-year proxy, not exact level-by-level MiLB service time. It does not identify whether a player was at Rookie, Single-A, High-A, Double-A, or Triple-A in each season, and it does not estimate partial-season payroll days.
+
+## MiLB level-progression acquisition gate
+
+The build now writes `outputs/model_ready/milb_level_progression_2012_2016.csv` and `data/raw/manual_extracts/milb_level_progression_validity_report.csv`.
+
+Preferred source path: place a licensed The Baseball Cube Minor League Stats History extract at `data/raw/manual_extracts/tbc_minor_league_stats_history_2012_2016.csv` or one of the documented `data/raw/source_artifacts/tbc_*minor_league_stats*.csv` paths. The normalizer expects player-season-level stats with some combination of `year`, `team`, `league`, `level`, `mlb-org`, `tbc-player-id`, `mlbamid`, player name, and games.
+
+Fallback A: run the opt-in MLB Stats API cache command:
+
+```bash
+python -m baseball_upside.acquire --acquire-mlb-stats-api-milb --mlb-stats-api-max-players 25
+```
+
+Remove the player cap for a full run after a smoke test. The command uses Chadwick Register name/MLBAM matches and public minor-league sport IDs (`11=AAA`, `12=AA`, `13=High-A`, `14=Single-A`, `16=Rookie`) from the MLB Stats API sports endpoint.
+
+Fallback B remains a public Baseball-Reference Register or public TBC player-page scrape saved as a normalized source extract. The build does not bypass access controls or paywalls.
+
+The model rule is enforced in validation: rows are game-weighted player-season level fractions, levels must map to known MiLB categories, player-season fractions must sum to `<=1.0`, and the output is labeled as a `level-season proxy`, not exact payroll service time. The existing Chadwick calendar-year proxy remains the active MiLB duration input until this source is acquired.
 
 ## Lahman salary table
 
@@ -100,6 +172,27 @@ The list covers opening-day roster and injured-list players. It is suitable for 
 
 Used as calibration anchors for the player-level salary extract: mean, median, minimum, threshold counts, top salary, and top-50 concentration. If the player-level extract is unavailable, these anchors remain the fallback proxy.
 
+## Salary escalation acquisition
+
+The opt-in command
+
+```bash
+python -m baseball_upside.acquire --acquire-salary-escalation
+```
+
+downloads and caches the lean source set used for future MLB salary escalation assumptions. It stores the CRAN Lahman package tarball, extracts `Salaries.RData` into a repo-local artifact, downloads Spotrac minimum-salary and CBA/tax-history pages, and downloads the MLBPA 2022-2026 Basic Agreement PDF. The build then writes:
+
+- `data/raw/manual_extracts/lahman_mlb_salaries_1985_2016.csv`
+- `data/raw/manual_extracts/mlb_team_payroll_by_year_1985_2016_2026.csv`
+- `data/raw/manual_extracts/mlb_salary_distribution_by_year_1985_2016_2026.csv`
+- `data/raw/manual_extracts/mlb_minimum_salary_by_year.csv`
+- `data/raw/manual_extracts/mlb_cbt_thresholds_by_year.csv`
+- `data/raw/manual_extracts/mlb_salary_escalation_validity_report.csv`
+
+The model-ready output is `outputs/model_ready/salary_escalation_inputs.csv`. The v1 projection is a nominal annual escalation scenario: low is the 2022-2026 CBT threshold CAGR, mode is AP's current-year average-salary growth, and high is AP's reported current-CBA average annual salary growth. The current acquired values are approximately `1.49% / 3.40% / 5.60%`.
+
+League revenue is documented as deferred context, not a core model input. Public revenue history is article/report based rather than a clean reusable table, so validation blocks revenue-labeled rows from being used as core salary escalation inputs.
+
 ## College Sports Commission / NIL Go aggregate NIL data
 
 Used only as all-sport NIL context. Baseball-specific NIL data are not available in the local plan, so NIL remains optional, low-confidence, and sensitivity-tested.
@@ -115,3 +208,25 @@ The dashboard is still a proxy for this model. It is self-reported disclosure da
 ## Opendorse baseball NIL anchors
 
 Opendorse NIL at 3 supplies a top-end baseball anchor: NCAA Division I Baseball Top 25 earners at $47,710 expected annual NIL compensation. It also reports Baseball at 4.1% of competitive collective budget allocation. These are useful tail/proxy anchors but not a full public player-level distribution.
+
+## Player-level baseball NIL acquisition gate
+
+The build now writes `outputs/model_ready/nil_baseball_player_level_research_register.csv` and `data/raw/manual_extracts/nil_baseball_player_level_research_register.csv`.
+
+Preferred source path: place a licensed or data-use player-level baseball NIL export at `data/raw/manual_extracts/baseball_nil_player_level_contracts.csv`. The required modeling shape is de-identified: anonymous athlete ID, sport, position, date, amount, duration, and deal type. The pipeline does not attempt to de-anonymize contracts.
+
+Fallback A is On3 NIL Deal Tracker incidence research paired with NCAA NIL Assist baseball aggregate values. On3 public deal pages can support observed-deal incidence, but financial terms are generally private and must not be treated as actual contract values.
+
+Fallback B is public-records requests to public universities for redacted or de-identified baseball NIL disclosure summaries. If individual values are withheld, only sport-level counts and amounts should be used.
+
+Validation blocks mislabeled NIL actuals: actual contract amounts are model-eligible only from acquired licensed, FOIA-released, or explicitly public records. Otherwise NIL stays `Tier 4 derived_proxy`, optional, and sensitivity-only.
+
+## 2025 draftee bio/current-status acquisition gate
+
+The build now writes `outputs/model_ready/draft_pick_bio_status_2025.csv` and `data/raw/manual_extracts/draft_pick_bio_status_2025.csv`.
+
+Preferred source path: place a 2025 TBC Draft Register extract at `data/raw/manual_extracts/tbc_draft_register_2025.csv` or `data/raw/manual_extracts/tbc_amateur_draft_register_2025.csv`. The build can fill `birth_date`, `hometown`, `height`, `weight`, `bats`, `throws`, `highest_level_reached`, `mlb_appearance_flag`, `tbc_player_id`, and `mlbam_id` when sourced.
+
+Fallback A is a public TBC 2025 draft-page scrape saved to the same normalized extract shape. Fallback B is an MLB Stats API people cache plus Perfect Game or Baseball-Reference Register pages for missing amateur bios.
+
+These fields are identity/current-status enrichment only. `too_recent_for_outcome_tracking` remains true for every 2025 draftee, and current 2025 status is not used as mature terminal-outcome evidence.

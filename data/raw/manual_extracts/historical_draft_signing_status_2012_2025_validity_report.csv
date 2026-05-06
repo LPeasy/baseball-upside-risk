@@ -1,0 +1,7 @@
+validity_check,value,status,note
+draft_rows_2012_2025,12978,pass,Public draft rows represented in the signing-status research output.
+signed_status_coverage_share,1.0,pass,Acceptance gate: >=99% signed-status coverage for all 2012-2025 draft rows.
+model_cohort_signed_status_coverage_share,1.0,pass,Acceptance gate: 100% coverage for 2012-2016 rounds 1-20.
+duplicate_primary_key_count,0,pass,Duplicate draft_year + overall_pick rows are not allowed.
+source_conflict_count,0,pass,Conflicts between public/paid/manual sources are reported on the output rows and not silently overwritten.
+signed_conditioned_branch_sums_valid,True,pass,Signed-player outcome replacement is allowed only after branch probabilities sum to 1.000.
